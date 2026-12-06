@@ -1,0 +1,444 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  Crop,
+  Maximize2,
+  Move,
+  Pause,
+  Play,
+  Repeat,
+  SkipBack,
+  SkipForward,
+  SquareDashed,
+} from 'lucide-react';
+import { useEditor } from '../store/editorStore';
+import { VideoScopes } from './VideoScopes';
+import {
+  pauseAllVideoElements,
+  renderBrowserAssetFrame,
+  renderTimelineFrame,
+} from '../engine/renderer';
+import { audioEngine } from '../engine/audioEngine';
+import { getProjectDuration } from '../engine/exporter';
+import { formatTimecode, parseTimecode } from '../utils/timecode';
+
+export const ViewerPane: React.FC = () => {
+  const { state, dispatch, activeProject, selectedClip } = useEditor();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [vuLevels, setVuLevels] = useState({ left: 0, right: 0 });
+  const [editingTc, setEditingTc] = useState(false);
+  const [tcDraft, setTcDraft] = useState('');
+
+  // Keep refs for the 60fps animation loop so it never tears down on minor state updates
+  const stateRef = useRef(state);
+  const projectRef = useRef(activeProject);
+  stateRef.current = state;
+  projectRef.current = activeProject;
+
+  // Preload audio assets when assets change
+  useEffect(() => {
+    state.assets.forEach((a) => {
+      if (a.hasAudio && a.srcUrl) {
+        audioEngine.preloadAsset(a);
+      }
+    });
+  }, [state.assets]);
+
+  // Main 60fps playback & render loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.1, (now - lastTs) / 1000);
+      lastTs = now;
+
+      const s = stateRef.current;
+      const proj = projectRef.current;
+      const projDuration = Math.max(0.5, getProjectDuration(proj));
+
+      let currentTime = s.playhead;
+
+      if (s.isPlaying) {
+        currentTime = s.playhead + dt * s.playbackRate;
+        if (currentTime >= projDuration) {
+          if (s.loopPlayback) {
+            currentTime = 0;
+            dispatch({ type: 'SET_PLAYHEAD', time: 0 });
+          } else {
+            currentTime = projDuration;
+            dispatch({ type: 'SET_PLAYHEAD', time: projDuration });
+            dispatch({ type: 'SET_PLAYING', isPlaying: false });
+          }
+        } else if (currentTime < 0) {
+          currentTime = 0;
+          dispatch({ type: 'SET_PLAYHEAD', time: 0 });
+          dispatch({ type: 'SET_PLAYING', isPlaying: false });
+        } else {
+          dispatch({ type: 'SET_PLAYHEAD', time: currentTime });
+        }
+      }
+
+      // Sync WebAudio engine
+      audioEngine.syncPlayback(
+        proj,
+        s.assets,
+        currentTime,
+        s.isPlaying,
+        s.playbackRate,
+        s.soloEnabled,
+        s.selectedClipIds
+      );
+
+      // Render Canvas
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const w = canvas.width;
+          const h = canvas.height;
+          if (!s.isPlaying && s.skimmingEnabled && s.skimmerSource === 'browser' && s.skimmerAssetId) {
+            const asset = s.assets.find((a) => a.id === s.skimmerAssetId);
+            if (asset) {
+              renderBrowserAssetFrame(ctx, asset, s.skimmerTime, w, h);
+            }
+          } else if (!s.isPlaying && s.skimmingEnabled && s.skimmerSource === 'timeline') {
+            renderTimelineFrame(ctx, proj, s.assets, s.skimmerTime, w, h, false);
+          } else {
+            renderTimelineFrame(ctx, proj, s.assets, currentTime, w, h, s.isPlaying);
+          }
+        }
+      }
+
+      // Update VU meter
+      if (s.isPlaying) {
+        setVuLevels(audioEngine.getLevels(true));
+      } else {
+        setVuLevels((prev) => (prev.left > 0 || prev.right > 0 ? { left: 0, right: 0 } : prev));
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(rafId);
+      audioEngine.stopAll();
+      pauseAllVideoElements();
+    };
+  }, [dispatch]);
+
+  const isSkimming = !state.isPlaying && state.skimmingEnabled && state.skimmerSource !== 'none';
+  const displayTime = isSkimming ? state.skimmerTime : state.playhead;
+
+  // On-screen drag handler for Transform overlay
+  const handleOverlayDrag = (e: React.MouseEvent) => {
+    if (state.viewerOverlay !== 'transform' || !selectedClip) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = selectedClip.transform.x;
+    const origY = selectedClip.transform.y;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const scaleX = 1920 / Math.max(1, rect.width);
+    const scaleY = 1080 / Math.max(1, rect.height);
+
+    const onMove = (ev: MouseEvent) => {
+      dispatch({
+        type: 'UPDATE_CLIP_TRANSFORM',
+        clipId: selectedClip.id,
+        patch: {
+          x: Math.round(origX + (ev.clientX - startX) * scaleX),
+          y: Math.round(origY + (ev.clientY - startY) * scaleY),
+        },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const jumpPrevEdit = () => {
+    const cuts = activeProject.clips
+      .filter((c) => c.lane === 0)
+      .flatMap((c) => [c.startTime, c.startTime + c.duration])
+      .filter((t) => t < state.playhead - 0.04)
+      .sort((a, b) => b - a);
+    dispatch({ type: 'SET_PLAYHEAD', time: cuts[0] ?? 0 });
+  };
+
+  const jumpNextEdit = () => {
+    const cuts = activeProject.clips
+      .filter((c) => c.lane === 0)
+      .flatMap((c) => [c.startTime, c.startTime + c.duration])
+      .filter((t) => t > state.playhead + 0.04)
+      .sort((a, b) => a - b);
+    if (cuts[0] !== undefined) dispatch({ type: 'SET_PLAYHEAD', time: cuts[0] });
+  };
+
+  const zoomScale =
+    state.viewerZoom === '50'
+      ? 0.5
+      : state.viewerZoom === '100'
+      ? 1
+      : state.viewerZoom === '200'
+      ? 1.5
+      : 1;
+
+  return (
+    <section className="fcp-pane fcp-viewer-pane">
+      {/* Top Viewer Bar */}
+      <div className="fcp-pane-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontWeight: 600, fontSize: 11 }}>Viewer</span>
+          {state.isPlaying && state.playbackRate !== 1 && (
+            <span
+              style={{
+                fontSize: 10,
+                padding: '1px 5px',
+                borderRadius: 3,
+                background: 'rgba(245,196,61,0.2)',
+                color: '#f5c43d',
+                fontFamily: 'var(--font-mono)',
+              }}
+            >
+              {state.playbackRate > 0 ? `${state.playbackRate}x` : `${state.playbackRate}x REV`}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            id="btn-toggle-scopes"
+            className={`fcp-icon-btn ${state.showVideoScopes ? 'active' : ''}`}
+            title="Show/Hide Video Scopes (⌘7)"
+            onClick={() => dispatch({ type: 'TOGGLE_PANEL', panel: 'scopes' })}
+          >
+            <Activity size={13} />
+            <span>Scopes</span>
+          </button>
+          <button
+            className={`fcp-icon-btn ${state.showSafeZones ? 'active' : ''}`}
+            title="Show Title/Action Safe Zones"
+            onClick={() => dispatch({ type: 'TOGGLE_SAFE_ZONES' })}
+          >
+            <SquareDashed size={13} />
+          </button>
+          <select
+            className="fcp-select"
+            value={state.viewerZoom}
+            onChange={(e) =>
+              dispatch({
+                type: 'SET_VIEWER_ZOOM',
+                zoom: e.target.value as 'fit' | '50' | '100' | '200',
+              })
+            }
+          >
+            <option value="fit">Fit</option>
+            <option value="50">50%</option>
+            <option value="100">100%</option>
+            <option value="200">200%</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Canvas Stage (+ Optional FCP Side-by-Side Video Scopes) */}
+      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+        {state.showVideoScopes && (
+          <VideoScopes
+            sourceCanvasRef={canvasRef}
+            mode={state.scopeMode}
+            onModeChange={(mode) => dispatch({ type: 'SET_SCOPE_MODE', mode })}
+          />
+        )}
+        <div className="fcp-viewer-stage">
+        <div
+          className="fcp-viewer-canvas-wrap"
+          style={{
+            transform: state.viewerZoom === 'fit' ? undefined : `scale(${zoomScale})`,
+            cursor: state.viewerOverlay === 'transform' ? 'move' : 'default',
+          }}
+          onMouseDown={handleOverlayDrag}
+        >
+          <canvas ref={canvasRef} width={960} height={540} className="fcp-viewer-canvas" />
+
+          {/* Skimmer source indicator */}
+          {isSkimming && (
+            <div className="fcp-viewer-badge">
+              {state.skimmerSource === 'browser' ? 'BROWSER SKIM' : 'TIMELINE SKIM'}
+            </div>
+          )}
+
+          {/* Title / Action Safe Zones */}
+          {state.showSafeZones && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: '5%',
+                  border: '1px dashed rgba(255,255,255,0.35)',
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: '10%',
+                  border: '1px dashed rgba(245,196,61,0.45)',
+                }}
+              />
+            </div>
+          )}
+
+          {/* On-Screen Transform Overlay Box */}
+          {state.viewerOverlay === 'transform' && selectedClip && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                border: '1.5px solid #3a82f6',
+                pointerEvents: 'none',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: 12,
+                  height: 12,
+                  borderRadius: '50%',
+                  border: '2px solid #3a82f6',
+                  background: '#fff',
+                  transform: 'translate(-50%, -50%)',
+                }}
+              />
+              <div className="fcp-viewer-badge" style={{ color: '#6ab0ff' }}>
+                Drag Viewer to Reposition • X:{selectedClip.transform.x} Y:{selectedClip.transform.y}
+              </div>
+            </div>
+          )}
+
+          {state.viewerOverlay === 'crop' && selectedClip && (
+            <div
+              style={{
+                position: 'absolute',
+                left: `${selectedClip.crop.left}%`,
+                right: `${selectedClip.crop.right}%`,
+                top: `${selectedClip.crop.top}%`,
+                bottom: `${selectedClip.crop.bottom}%`,
+                border: '2px solid #f5c43d',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+        </div>
+      </div>
+      </div>
+
+      {/* Authentic FCP Viewer Bottom Transport & Timecode Dashboard */}
+      <div className="fcp-viewer-bottom">
+        {/* Left: Transform / Crop Overlays */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+          <button
+            id="btn-viewer-transform"
+            className={`fcp-icon-btn ${state.viewerOverlay === 'transform' ? 'active' : ''}`}
+            title="Transform On-Screen Controls (⇧T)"
+            onClick={() => dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'transform' })}
+          >
+            <Move size={13} />
+          </button>
+          <button
+            id="btn-viewer-crop"
+            className={`fcp-icon-btn ${state.viewerOverlay === 'crop' ? 'active' : ''}`}
+            title="Crop On-Screen Controls (⇧C)"
+            onClick={() => dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'crop' })}
+          >
+            <Crop size={13} />
+          </button>
+        </div>
+
+        {/* Center: Transport + Timecode Dashboard */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="fcp-icon-btn" title="Previous Edit (↑)" onClick={jumpPrevEdit}>
+            <SkipBack size={13} />
+          </button>
+          <button
+            id="btn-transport-play"
+            className={`m3-play-fab ${state.isPlaying ? 'playing' : ''}`}
+            title="Play / Pause (Space or K/L)"
+            onClick={() => dispatch({ type: 'SET_PLAYING', isPlaying: !state.isPlaying })}
+          >
+            {state.isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" style={{ marginLeft: 2 }} />}
+          </button>
+          <button className="fcp-icon-btn" title="Next Edit (↓)" onClick={jumpNextEdit}>
+            <SkipForward size={13} />
+          </button>
+          <button
+            className={`fcp-icon-btn ${state.loopPlayback ? 'active' : ''}`}
+            title="Loop Playback (⌘L)"
+            onClick={() => dispatch({ type: 'TOGGLE_LOOP' })}
+          >
+            <Repeat size={12} />
+          </button>
+
+          {editingTc ? (
+            <input
+              autoFocus
+              className="fcp-timecode-display"
+              value={tcDraft}
+              onChange={(e) => setTcDraft(e.target.value)}
+              onBlur={() => {
+                const parsed = parseTimecode(tcDraft, activeProject.fps);
+                if (parsed !== null) dispatch({ type: 'SET_PLAYHEAD', time: parsed });
+                setEditingTc(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const parsed = parseTimecode(tcDraft, activeProject.fps);
+                  if (parsed !== null) dispatch({ type: 'SET_PLAYHEAD', time: parsed });
+                  setEditingTc(false);
+                } else if (e.key === 'Escape') {
+                  setEditingTc(false);
+                }
+              }}
+            />
+          ) : (
+            <div
+              id="viewer-timecode"
+              className={`fcp-timecode-display ${isSkimming ? 'skimming' : ''}`}
+              title="Click to jump to Timecode (⌃P)"
+              onClick={() => {
+                setTcDraft(formatTimecode(state.playhead, activeProject.fps));
+                setEditingTc(true);
+              }}
+            >
+              {formatTimecode(displayTime, activeProject.fps)}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Stereo Audio VU Meter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="fcp-vu-meter" title="Stereo Audio Output Meters (L / R)">
+            <div className="fcp-vu-bar-track">
+              <div className="fcp-vu-bar-fill" style={{ width: `${Math.round(vuLevels.left * 100)}%` }} />
+            </div>
+            <div className="fcp-vu-bar-track">
+              <div className="fcp-vu-bar-fill" style={{ width: `${Math.round(vuLevels.right * 100)}%` }} />
+            </div>
+          </div>
+          <button
+            className="fcp-icon-btn"
+            title="Fit Viewer"
+            onClick={() => dispatch({ type: 'SET_VIEWER_ZOOM', zoom: 'fit' })}
+          >
+            <Maximize2 size={12} />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};

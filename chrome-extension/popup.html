@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Action Video Editor</title>
+    <style>
+      body {
+        margin: 0;
+        width: 300px;
+        background: #12141a;
+        color: #e8ecf4;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        padding: 16px;
+      }
+      .card {
+        background: #1d212a;
+        border: 1px solid rgba(210, 224, 255, 0.1);
+        border-radius: 18px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .logo {
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #8ab4f8 0%, #3b82f6 52%, #f6c945 100%);
+      }
+      h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.45;
+        color: #a6b0c3;
+      }
+      button {
+        border: none;
+        border-radius: 999px;
+        padding: 10px 16px;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+        background: #8ab4f8;
+        color: #062e6f;
+        transition: transform 0.15s ease, background 0.15s ease;
+      }
+      button:hover {
+        background: #a8c7fa;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      .hint {
+        font-size: 10.5px;
+        color: #768096;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="header">
+        <div class="logo"></div>
+        <div>
+          <h1>Action Video Editor</h1>
+          <p style="font-size: 11px;">Final Cut Pro Workflow • Offline</p>
+        </div>
+      </div>
+      <p>
+        Launch the full Magnetic Timeline video editor directly in a Chrome tab with local media import, color wheels, keyframes, and MP4 export.
+      </p>
+      <button id="launch-btn">Open Full Editor Tab</button>
+      <div class="hint">No desktop download required • Runs 100% locally</div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>
