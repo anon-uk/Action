@@ -26,6 +26,9 @@ const LOCAL_SNAPSHOT_KEY = 'action_cloud_project_snapshots_v1';
 export async function getChromeExtensionDriveToken(): Promise<string | null> {
   const g = globalThis as unknown as {
     chrome?: {
+      permissions?: {
+        request: (perms: { permissions?: string[]; origins?: string[] }) => Promise<boolean>;
+      };
       identity?: {
         getAuthToken: (
           opts: { interactive: boolean },
@@ -34,12 +37,28 @@ export async function getChromeExtensionDriveToken(): Promise<string | null> {
       };
     };
   };
-  if (!g.chrome?.identity?.getAuthToken) return null;
-  return new Promise((resolve) => {
-    g.chrome!.identity!.getAuthToken({ interactive: true }, (token) => {
-      resolve(token || null);
+
+  if (!g.chrome?.permissions?.request) return null;
+
+  try {
+    // Must be called synchronously on user gesture before any await
+    const granted = await g.chrome.permissions.request({
+      permissions: ['identity'],
+      origins: [
+        'https://www.googleapis.com/*',
+        'https://www.googleapis.com/upload/drive/*',
+      ],
     });
-  });
+    if (!granted || !g.chrome.identity?.getAuthToken) return null;
+
+    return await new Promise((resolve) => {
+      g.chrome!.identity!.getAuthToken({ interactive: true }, (token) => {
+        resolve(token || null);
+      });
+    });
+  } catch {
+    return null;
+  }
 }
 
 async function driveFetch(token: string, url: string, init?: RequestInit): Promise<Response> {
