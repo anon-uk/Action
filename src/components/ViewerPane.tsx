@@ -360,29 +360,31 @@ export const ViewerPane: React.FC = () => {
           </button>
         </div>
 
-        {/* Center: Transport + Timecode Dashboard */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button className="fcp-icon-btn" title="Previous Edit (↑)" onClick={jumpPrevEdit}>
-            <SkipBack size={13} />
-          </button>
-          <button
-            id="btn-transport-play"
-            className={`m3-play-fab ${state.isPlaying ? 'playing' : ''}`}
-            title="Play / Pause (Space or K/L)"
-            onClick={() => dispatch({ type: 'SET_PLAYING', isPlaying: !state.isPlaying })}
-          >
-            {state.isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" style={{ marginLeft: 2 }} />}
-          </button>
-          <button className="fcp-icon-btn" title="Next Edit (↓)" onClick={jumpNextEdit}>
-            <SkipForward size={13} />
-          </button>
-          <button
-            className={`fcp-icon-btn ${state.loopPlayback ? 'active' : ''}`}
-            title="Loop Playback (⌘L)"
-            onClick={() => dispatch({ type: 'TOGGLE_LOOP' })}
-          >
-            <Repeat size={12} />
-          </button>
+        {/* Center: M3 Expressive Floating Transport Pill + OLED Timecode Dashboard */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="m3-transport-pill">
+            <button className="fcp-icon-btn" title="Previous Edit (↑)" onClick={jumpPrevEdit}>
+              <SkipBack size={13} />
+            </button>
+            <button
+              id="btn-transport-play"
+              className={`m3-play-fab ${state.isPlaying ? 'playing' : ''}`}
+              title="Play / Pause (Space or K/L)"
+              onClick={() => dispatch({ type: 'SET_PLAYING', isPlaying: !state.isPlaying })}
+            >
+              {state.isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" style={{ marginLeft: 2 }} />}
+            </button>
+            <button className="fcp-icon-btn" title="Next Edit (↓)" onClick={jumpNextEdit}>
+              <SkipForward size={13} />
+            </button>
+            <button
+              className={`fcp-icon-btn ${state.loopPlayback ? 'active' : ''}`}
+              title="Loop Playback (⌘L)"
+              onClick={() => dispatch({ type: 'TOGGLE_LOOP' })}
+            >
+              <Repeat size={12} />
+            </button>
+          </div>
 
           {editingTc ? (
             <input
