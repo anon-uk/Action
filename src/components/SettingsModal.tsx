@@ -16,6 +16,7 @@ import type { ThemeSeed, UiDensity } from '../types/editor';
 type SettingsTab = 'appearance' | 'editing' | 'audio' | 'export';
 
 const THEME_OPTIONS: { id: ThemeSeed; name: string; color: string }[] = [
+  { id: 'obsidian', name: 'OLED Black (Neutral)', color: '#141417' },
   { id: 'indigo', name: 'Pixel Indigo', color: '#8ab4f8' },
   { id: 'coral', name: 'Studio Coral', color: '#ffb2be' },
   { id: 'sage', name: 'Botanical Sage', color: '#82dbb0' },

@@ -124,6 +124,48 @@
   --md-sys-color-on-tertiary-container: #d3e3fd;
 }
 
+/* True OLED Pitch-Black Neutral Mode (zero color cast for pro color grading) */
+[data-theme='obsidian'] {
+  --md-sys-color-surface-dim: #000000;
+  --md-sys-color-surface: #050506;
+  --md-sys-color-surface-container-lowest: #000000;
+  --md-sys-color-surface-container-low: #0a0a0c;
+  --md-sys-color-surface-container: #111114;
+  --md-sys-color-surface-container-high: #19191d;
+  --md-sys-color-surface-container-highest: #25252b;
+
+  --md-sys-color-on-surface: #f4f4f5;
+  --md-sys-color-on-surface-variant: #a1a1aa;
+  --md-sys-color-outline: #3f3f46;
+  --md-sys-color-outline-variant: rgba(255, 255, 255, 0.09);
+
+  --md-sys-color-primary: #e4e4e7;
+  --md-sys-color-on-primary: #09090b;
+  --md-sys-color-primary-container: #2c2c32;
+  --md-sys-color-on-primary-container: #f4f4f5;
+
+  --md-sys-color-secondary: #a1a1aa;
+  --md-sys-color-secondary-container: #222227;
+  --md-sys-color-on-secondary-container: #e4e4e7;
+
+  --md-sys-color-tertiary: #f7c948;
+  --md-sys-color-on-tertiary: #1c1400;
+  --md-sys-color-tertiary-container: #3d2e00;
+  --md-sys-color-on-tertiary-container: #ffdf8c;
+}
+
+[data-theme='obsidian'] .fcp-shell {
+  background: #000000;
+}
+
+[data-theme='obsidian'] .fcp-viewer-stage {
+  background: #000000;
+}
+
+[data-theme='obsidian'] .fcp-timecode-display {
+  text-shadow: none;
+}
+
 :root {
   /* Semantic bridges for components */
   --fcp-accent-blue: var(--md-sys-color-primary);

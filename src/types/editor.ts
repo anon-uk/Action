@@ -234,7 +234,7 @@ export interface ExportSettings {
   quality: 'high' | 'medium';
 }
 
-export type ThemeSeed = 'indigo' | 'coral' | 'sage' | 'amber';
+export type ThemeSeed = 'indigo' | 'coral' | 'sage' | 'amber' | 'obsidian';
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
 
 export interface EditorSettings {

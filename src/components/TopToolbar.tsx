@@ -20,6 +20,7 @@ import { DriveSyncModal } from './DriveSyncModal';
 import type { ThemeSeed } from '../types/editor';
 
 const M3_THEMES: { id: ThemeSeed; label: string; color: string }[] = [
+  { id: 'obsidian', label: 'OLED Black (Neutral)', color: '#141417' },
   { id: 'indigo', label: 'Pixel Indigo', color: '#8ab4f8' },
   { id: 'coral', label: 'Studio Coral', color: '#ffb2be' },
   { id: 'sage', label: 'Botanical Sage', color: '#82dbb0' },
@@ -193,7 +194,10 @@ export const TopToolbar: React.FC = () => {
               key={t.id}
               id={`btn-theme-${t.id}`}
               className={`m3-theme-swatch ${state.settings.theme === t.id ? 'active' : ''}`}
-              style={{ background: t.color }}
+              style={{
+                background: t.color,
+                boxShadow: t.id === 'obsidian' ? 'inset 0 0 0 1px rgba(255,255,255,0.35)' : undefined,
+              }}
               title={t.label}
               onClick={() => dispatch({ type: 'UPDATE_SETTINGS', patch: { theme: t.id } })}
             />
