@@ -6,21 +6,31 @@ import {
   CloudUpload,
   FolderOpen,
   HardDrive,
+  LogIn,
+  LogOut,
   RefreshCw,
   X,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import {
   downloadDriveMediaAsFile,
-  getChromeExtensionDriveToken,
+  getDriveUserInfo,
+  getLinkedDriveFileId,
   getLocalSnapshots,
+  getSavedClientId,
+  getSavedDriveToken,
+  isRunningInChromeExtension,
   listDriveMediaFiles,
   listDriveProjects,
   loadProjectFromDrive,
   saveLocalSnapshot,
   saveProjectToDrive,
+  setSavedClientId,
+  setSavedDriveToken,
+  signInWithGoogleDrive,
   type ActionProjectSnapshot,
   type DriveProjectFile,
+  type DriveUserInfo,
 } from '../engine/googleDrive';
 import { importLocalFile } from '../utils/demoMedia';
 
@@ -31,7 +41,9 @@ interface DriveSyncModalProps {
 
 export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose }) => {
   const { state, dispatch, activeProject } = useEditor();
-  const [token, setToken] = useState<string>(() => localStorage.getItem('action_gdrive_token') || '');
+  const [clientId, setClientId] = useState<string>(() => getSavedClientId());
+  const [token, setToken] = useState<string>(() => getSavedDriveToken());
+  const [userInfo, setUserInfo] = useState<DriveUserInfo | null>(null);
   const [connected, setConnected] = useState<boolean>(false);
   const [driveProjects, setDriveProjects] = useState<DriveProjectFile[]>([]);
   const [driveMedia, setDriveMedia] = useState<DriveProjectFile[]>([]);
@@ -40,11 +52,43 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const isExt = isRunningInChromeExtension();
+
+  const refreshDrive = async (activeToken: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const [user, projs, media] = await Promise.all([
+        getDriveUserInfo(activeToken),
+        listDriveProjects(activeToken),
+        listDriveMediaFiles(activeToken),
+      ]);
+      setUserInfo(user);
+      setDriveProjects(projs);
+      setDriveMedia(media);
+      setConnected(true);
+      setSavedDriveToken(activeToken);
+      setStatus(`Connected as ${user.displayName}`);
+    } catch (e) {
+      setConnected(false);
+      setUserInfo(null);
+      setError(e instanceof Error ? e.message : 'Failed to connect to Google Drive');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (open) {
       setLocalSnapshots(getLocalSnapshots());
       setError(null);
+      const saved = getSavedDriveToken();
+      if (saved && !connected) {
+        setToken(saved);
+        refreshDrive(saved);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   if (!open) return null;
@@ -56,40 +100,29 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
     assetMetadata: state.assets.map(({ srcUrl: _omit, ...rest }) => rest),
   });
 
-  const refreshDrive = async (activeToken: string) => {
+  const handleGoogleSignIn = async () => {
     setBusy(true);
     setError(null);
+    setStatus(null);
+    setSavedClientId(clientId);
     try {
-      const [projs, media] = await Promise.all([
-        listDriveProjects(activeToken),
-        listDriveMediaFiles(activeToken),
-      ]);
-      setDriveProjects(projs);
-      setDriveMedia(media);
-      setConnected(true);
-      localStorage.setItem('action_gdrive_token', activeToken);
-      setStatus('Connected to Google Drive');
+      const newToken = await signInWithGoogleDrive(clientId);
+      setToken(newToken);
+      await refreshDrive(newToken);
     } catch (e) {
-      setConnected(false);
-      setError(e instanceof Error ? e.message : 'Failed to connect to Google Drive');
-    } finally {
       setBusy(false);
+      setError(e instanceof Error ? e.message : 'Google Drive sign-in failed');
     }
   };
 
-  const handleChromeAuth = async () => {
-    setBusy(true);
-    setError(null);
-    const extToken = await getChromeExtensionDriveToken();
-    if (extToken) {
-      setToken(extToken);
-      await refreshDrive(extToken);
-    } else {
-      setBusy(false);
-      setError(
-        'Chrome Extension identity is only active when loaded as a Chrome Extension. Paste a Google OAuth 2.0 Access Token below or use Instant Browser Cloud Save.'
-      );
-    }
+  const handleSignOut = () => {
+    setSavedDriveToken('');
+    setToken('');
+    setConnected(false);
+    setUserInfo(null);
+    setDriveProjects([]);
+    setDriveMedia([]);
+    setStatus('Signed out of Google Drive');
   };
 
   const handleSaveToDrive = async () => {
@@ -97,8 +130,13 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
     setBusy(true);
     setError(null);
     try {
+      const isUpdate = Boolean(getLinkedDriveFileId(activeProject.id));
       const saved = await saveProjectToDrive(token, buildSnapshot());
-      setStatus(`Saved "${saved.name}" to Google Drive / Action Video Projects`);
+      setStatus(
+        isUpdate
+          ? `Updated "${saved.name}" in Google Drive`
+          : `Saved "${saved.name}" to Google Drive / Action Video Projects`
+      );
       await refreshDrive(token);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save to Drive');
@@ -157,7 +195,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
 
   return (
     <div className="fcp-modal-backdrop" onClick={onClose}>
-      <div className="fcp-modal" style={{ width: 580 }} onClick={(e) => e.stopPropagation()}>
+      <div className="fcp-modal" style={{ width: 600 }} onClick={(e) => e.stopPropagation()}>
         <div className="fcp-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <Cloud size={18} color="var(--md-sys-color-primary)" />
@@ -169,47 +207,76 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
         </div>
 
         <div className="fcp-modal-body">
-          {/* Google Drive Connection Card */}
+          {/* Google Drive Account Card */}
           <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
             <div className="fcp-insp-section-header">
-              <span>Google Drive Account (API v3)</span>
-              {connected && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#6dd58c', fontSize: 11 }}>
-                  <CheckCircle2 size={13} /> Connected
+              <span>Google Drive Account</span>
+              {connected && userInfo ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#6dd58c', fontSize: 11 }}>
+                    <CheckCircle2 size={13} /> {userInfo.displayName}
+                    {userInfo.emailAddress ? ` (${userInfo.emailAddress})` : ''}
+                  </span>
+                  <button className="fcp-icon-btn" style={{ height: 24, fontSize: 10 }} onClick={handleSignOut}>
+                    <LogOut size={11} /> Sign Out
+                  </button>
+                </div>
+              ) : (
+                <span style={{ fontSize: 10, color: 'var(--fcp-text-muted)' }}>
+                  {isExt ? 'Chrome Extension Mode' : 'Web OAuth 2.0'}
                 </span>
               )}
             </div>
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input
-                className="fcp-input"
-                style={{ flex: 1, height: 30 }}
-                type="password"
-                placeholder="Google OAuth 2.0 Access Token (drive.file scope)..."
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-              <button
-                className="fcp-icon-btn primary"
-                disabled={!token || busy}
-                onClick={() => refreshDrive(token)}
-              >
-                <RefreshCw size={12} /> Connect
-              </button>
-              <button
-                className="fcp-icon-btn"
-                disabled={busy}
-                title="Sign in automatically when running inside the Chrome Extension"
-                onClick={handleChromeAuth}
-              >
-                Chrome Auth
-              </button>
-            </div>
+            {!connected ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="fcp-input"
+                    style={{ flex: 1, height: 32 }}
+                    placeholder="Google OAuth 2.0 Client ID (xxxxx.apps.googleusercontent.com)"
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                  />
+                  <button
+                    className="fcp-icon-btn primary"
+                    style={{ height: 32 }}
+                    disabled={busy}
+                    onClick={handleGoogleSignIn}
+                  >
+                    <LogIn size={13} /> Sign in with Google
+                  </button>
+                </div>
 
-            {connected && (
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <details style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)' }}>
+                  <summary style={{ cursor: 'pointer', padding: '2px 0' }}>
+                    Advanced: Connect with a direct OAuth Access Token
+                  </summary>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                    <input
+                      className="fcp-input"
+                      style={{ flex: 1, height: 28 }}
+                      type="password"
+                      placeholder="Paste temporary Google OAuth 2.0 Access Token (drive.file)..."
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                    />
+                    <button
+                      className="fcp-icon-btn active"
+                      style={{ height: 28 }}
+                      disabled={!token || busy}
+                      onClick={() => refreshDrive(token)}
+                    >
+                      Connect
+                    </button>
+                  </div>
+                </details>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                 <button className="fcp-icon-btn primary" disabled={busy} onClick={handleSaveToDrive}>
-                  <CloudUpload size={13} /> Save Project to Drive
+                  <CloudUpload size={13} />{' '}
+                  {getLinkedDriveFileId(activeProject.id) ? 'Update Project in Drive' : 'Save Project to Drive'}
                 </button>
                 <button className="fcp-icon-btn" disabled={busy} onClick={() => refreshDrive(token)}>
                   <RefreshCw size={12} /> Refresh Drive Files
@@ -225,7 +292,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
                 <div className="fcp-insp-section-header">
                   <span>Drive Projects ({driveProjects.length})</span>
                 </div>
-                <div style={{ maxHeight: 140, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ maxHeight: 148, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {driveProjects.length === 0 ? (
                     <span style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>
                       No .actionproj.json files yet.
@@ -249,7 +316,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
                 <div className="fcp-insp-section-header">
                   <span>Import Drive Media ({driveMedia.length})</span>
                 </div>
-                <div style={{ maxHeight: 140, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ maxHeight: 148, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {driveMedia.length === 0 ? (
                     <span style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>
                       No video/audio/image files found.
@@ -275,17 +342,17 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
           <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
             <div className="fcp-insp-section-header">
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <HardDrive size={13} /> Instant Project Snapshots & Portable File
+                <HardDrive size={13} /> Instant Snapshots & Portable Project
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button className="fcp-icon-btn active" onClick={handleSaveLocalSnapshot}>
                   Save Snapshot
                 </button>
                 <button className="fcp-icon-btn" onClick={handleDownloadProjectFile}>
-                  Export .actionproj
+                  Export
                 </button>
                 <label className="fcp-icon-btn" style={{ cursor: 'pointer' }}>
-                  Import .actionproj
+                  Import
                   <input
                     type="file"
                     accept=".json,.actionproj.json"

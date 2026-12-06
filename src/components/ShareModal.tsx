@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, Film, X } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Download, Film, X } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { exportTimelineVideo, getProjectDuration } from '../engine/exporter';
+import { getSavedDriveToken, uploadVideoBlobToDrive } from '../engine/googleDrive';
 import { formatTimecode } from '../utils/timecode';
 import type { ExportSettings } from '../types/editor';
 
@@ -16,17 +17,21 @@ export const ShareModal: React.FC = () => {
     quality: 'high',
   });
   const [exporting, setExporting] = useState(false);
-  const [doneUrl, setDoneUrl] = useState<{ url: string; filename: string } | null>(null);
+  const [doneResult, setDoneResult] = useState<{ url: string; blob: Blob; filename: string } | null>(null);
+  const [uploadingDrive, setUploadingDrive] = useState(false);
+  const [driveStatus, setDriveStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!state.showShareModal) return null;
 
   const duration = getProjectDuration(activeProject);
+  const driveToken = getSavedDriveToken();
 
   const handleExport = async () => {
     setExporting(true);
     setErrorMsg(null);
-    setDoneUrl(null);
+    setDriveStatus(null);
+    setDoneResult(null);
     dispatch({ type: 'SET_PLAYING', isPlaying: false });
     dispatch({ type: 'SET_EXPORT_PROGRESS', progress: 0 });
 
@@ -35,7 +40,7 @@ export const ShareModal: React.FC = () => {
         dispatch({ type: 'SET_EXPORT_PROGRESS', progress: p });
       });
       const url = URL.createObjectURL(result.blob);
-      setDoneUrl({ url, filename: result.filename });
+      setDoneResult({ url, blob: result.blob, filename: result.filename });
 
       // Trigger download automatically
       const a = document.createElement('a');
@@ -47,6 +52,20 @@ export const ShareModal: React.FC = () => {
     } finally {
       setExporting(false);
       setTimeout(() => dispatch({ type: 'SET_EXPORT_PROGRESS', progress: null }), 1200);
+    }
+  };
+
+  const handleUploadToDrive = async () => {
+    if (!doneResult || !driveToken) return;
+    setUploadingDrive(true);
+    setErrorMsg(null);
+    try {
+      const uploaded = await uploadVideoBlobToDrive(driveToken, doneResult.blob, doneResult.filename);
+      setDriveStatus(`Uploaded "${uploaded.name}" to Google Drive / Action Video Projects`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Google Drive upload failed');
+    } finally {
+      setUploadingDrive(false);
     }
   };
 
@@ -143,30 +162,46 @@ export const ShareModal: React.FC = () => {
             </div>
           )}
 
-          {doneUrl && (
+          {doneResult && (
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                flexDirection: 'column',
+                gap: 8,
                 padding: '10px 12px',
-                borderRadius: 12,
-                background: 'rgba(48, 209, 88, 0.14)',
-                border: '1px solid rgba(48, 209, 88, 0.35)',
+                borderRadius: 14,
+                background: 'rgba(109, 213, 140, 0.14)',
+                border: '1px solid rgba(109, 213, 140, 0.35)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#6dd58c' }}>
-                <CheckCircle2 size={16} />
-                <span>Export complete: {doneUrl.filename}</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#6dd58c' }}>
+                  <CheckCircle2 size={16} />
+                  <span>Export complete: {doneResult.filename}</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {driveToken && (
+                    <button
+                      className="fcp-icon-btn active"
+                      disabled={uploadingDrive}
+                      onClick={handleUploadToDrive}
+                    >
+                      <CloudUpload size={12} /> {uploadingDrive ? 'Uploading...' : 'Save to Drive'}
+                    </button>
+                  )}
+                  <a
+                    href={doneResult.url}
+                    download={doneResult.filename}
+                    className="fcp-icon-btn primary"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <Download size={12} /> Save Again
+                  </a>
+                </div>
               </div>
-              <a
-                href={doneUrl.url}
-                download={doneUrl.filename}
-                className="fcp-icon-btn primary"
-                style={{ textDecoration: 'none' }}
-              >
-                <Download size={12} /> Save Again
-              </a>
+              {driveStatus && (
+                <div style={{ fontSize: 11, color: '#a8c7fa' }}>{driveStatus}</div>
+              )}
             </div>
           )}
 

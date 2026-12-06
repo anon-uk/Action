@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useReducer, useMemo } from 'react';
 import type {
   BrowserFilter,
   BrowserMode,
@@ -1757,8 +1757,56 @@ interface EditorContextValue {
 
 const EditorContext = createContext<EditorContextValue | null>(null);
 
+const AUTOSAVE_KEY = 'action_autosave_projects_v1';
+
 export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, dispatch] = useReducer(editorReducer, undefined, createInitialState);
+  const [state, dispatch] = useReducer(editorReducer, undefined, () => {
+    const base = createInitialState();
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as { projects?: FcpProject[]; activeProjectId?: string };
+        if (Array.isArray(saved.projects) && saved.projects.length > 0) {
+          const normalized = saved.projects.map((p) =>
+            recomputeMagneticTimeline({
+              ...p,
+              clips: p.clips.map((c) => ({
+                ...c,
+                speed: c.speed ?? 1,
+                reversed: c.reversed ?? false,
+              })),
+            })
+          );
+          return {
+            ...base,
+            projects: normalized,
+            activeProjectId:
+              saved.activeProjectId && normalized.some((p) => p.id === saved.activeProjectId)
+                ? saved.activeProjectId
+                : normalized[0].id,
+          };
+        }
+      }
+    } catch {
+      // ignore corrupted autosave
+    }
+    return base;
+  });
+
+  // Debounced auto-save whenever projects change
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          AUTOSAVE_KEY,
+          JSON.stringify({ projects: state.projects, activeProjectId: state.activeProjectId })
+        );
+      } catch {
+        // ignore storage quota
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [state.projects, state.activeProjectId]);
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) || state.projects[0],

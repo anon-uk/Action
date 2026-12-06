@@ -694,6 +694,13 @@ export const TimelinePane: React.FC = () => {
           }}
           onMouseMove={handleTimelineMouseMove}
           onMouseLeave={handleTimelineMouseLeave}
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+              dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom * factor });
+            }
+          }}
         >
           {/* Sticky Timecode Ruler */}
           <div className="fcp-ruler" style={{ width: timelineWidth }} onMouseDown={handleRulerMouseDown}>
@@ -918,9 +925,14 @@ export const TimelinePane: React.FC = () => {
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {clip.kind === 'title' && clip.title ? `T: ${clip.title.text}` : clip.name}
                     </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 9, opacity: 0.9 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9, opacity: 0.9, flexShrink: 0 }}>
                       {clip.effects.length > 0 && <span>FX:{clip.effects.length}</span>}
                       {hasKeyframes && <span style={{ color: '#f7c948' }}>◆</span>}
+                      {width >= 92 && (
+                        <span style={{ fontFamily: 'var(--font-mono)', opacity: 0.78 }}>
+                          {clip.duration.toFixed(1)}s
+                        </span>
+                      )}
                     </span>
                   </div>
 
