@@ -4,7 +4,7 @@
   "short_name": "Action",
   "version": "1.0.0",
   "minimum_chrome_version": "102",
-  "description": "Edit videos, GIFs, and audio locally in Chrome with a Final Cut Pro-style Magnetic Timeline, Material 3 Expressive UI, and MP4 export.",
+  "description": "Edit videos, GIFs, and audio locally in Chrome with a Final Cut Pro-style Magnetic Timeline, Color Wheels, and MP4 export.",
   "permissions": ["contextMenus"],
   "optional_permissions": ["identity"],
   "optional_host_permissions": [

@@ -47,17 +47,15 @@ English
 
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `dist-extension/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | 🟡 Needs capture at 1280×800 | `store-assets/screenshot-1-workspace.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | 🟡 Needs capture at 1280×800 | `store-assets/screenshot-2-scopes-color.png` |
-| Screenshot 3 [RECOMMENDED] | 1280×800 | 🟡 Needs capture at 1280×800 | `store-assets/screenshot-3-export.png` |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | |
-| Marquee Promo Tile | 1400×560 | ⬜ Not created | |
+| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `store-assets/store-icon-128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 PNG | ✅ Ready | `store-assets/screenshot-1-workspace-1280x800.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 PNG | ✅ Ready | `store-assets/screenshot-2-scopes-retime-1280x800.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 PNG | ✅ Ready | `store-assets/small-promo-440x280.png` |
+| Marquee Promo Tile | 1400×560 PNG | ✅ Ready | `store-assets/marquee-promo-1400x560.png` |
 
 ### Screenshot Notes
-- **Screenshot 1**: Full 4-pane Magnetic Timeline workspace showing Browser filmstrips, Viewer canvas, Video Inspector, and multi-lane timeline with connected clips and transitions.
-- **Screenshot 2**: Side-by-side live Video Scopes (Luma Waveform) + Color Wheels grading inspector.
-- **Screenshot 3**: Share / Export Master File dialog and Google Drive Cloud Sync modal.
+- **Screenshot 1**: Full 4-pane Magnetic Timeline workspace showing Browser filmstrips, Viewer canvas, Video Inspector, Material You theme switcher, and multi-lane timeline with connected clips and transitions.
+- **Screenshot 2**: Side-by-side live Video Scopes (Luma Waveform), green `Fast 200%` Retime bar with magnetic ripple, and on-clip audio volume/fade handles.
 
 ---
 

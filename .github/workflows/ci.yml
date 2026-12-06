@@ -1,4 +1,4 @@
-name: CI — Build Web App & Chrome Extension
+name: CI — Build Web App & Chrome Web Store Package
 
 on:
   push:
@@ -22,11 +22,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck & Build Web App + Chrome Extension
+      - name: Typecheck, Validate MV3 & Build Chrome Web Store ZIP
         run: npm run build:extension
 
-      - name: Upload Chrome Extension Artifact
+      - name: Upload Chrome Web Store ZIP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: action-chrome-extension
-          path: dist-extension/
+          name: action-chrome-extension-cws-zip
+          path: release/*.zip
