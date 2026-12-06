@@ -13,6 +13,8 @@ import { getProjectDuration } from './engine/exporter';
 const EditorWorkspace: React.FC = () => {
   const { state, dispatch, activeProject, selectedAsset, selectedClip } = useEditor();
   const [upperRatio, setUpperRatio] = useState(55); // % height for Browser/Viewer/Inspector
+  const [browserWidth, setBrowserWidth] = useState(440); // px
+  const [inspectorWidth, setInspectorWidth] = useState(312); // px
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -33,6 +35,40 @@ const EditorWorkspace: React.FC = () => {
       const dy = ev.clientY - startY;
       const next = Math.min(72, Math.max(32, startRatio + (dy / totalH) * 100));
       setUpperRatio(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Draggable vertical splitter: Browser | Viewer
+  const startBrowserResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = browserWidth;
+    const maxW = Math.max(320, window.innerWidth - inspectorWidth - 360);
+    const onMove = (ev: MouseEvent) => {
+      setBrowserWidth(Math.min(maxW, Math.max(240, startW + (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Draggable vertical splitter: Viewer | Inspector
+  const startInspectorResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = inspectorWidth;
+    const maxW = Math.max(300, window.innerWidth - browserWidth - 360);
+    const onMove = (ev: MouseEvent) => {
+      setInspectorWidth(Math.min(maxW, Math.max(255, startW - (ev.clientX - startX))));
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -371,34 +407,38 @@ const EditorWorkspace: React.FC = () => {
     <div className="fcp-shell">
       <TopToolbar />
       <main className="fcp-upper-workspace" style={{ flex: `0 0 ${upperRatio}%` }}>
-        {state.showBrowser && <BrowserPane />}
+        {state.showBrowser && (
+          <>
+            <BrowserPane widthPx={browserWidth} />
+            <div
+              id="handle-resize-browser"
+              className="fcp-split-handle-v"
+              title="Drag to resize Browser / Viewer width"
+              onMouseDown={startBrowserResize}
+            />
+          </>
+        )}
         <ViewerPane />
-        {state.showInspector && <InspectorPane />}
+        {state.showInspector && (
+          <>
+            <div
+              id="handle-resize-inspector"
+              className="fcp-split-handle-v"
+              title="Drag to resize Viewer / Inspector width"
+              onMouseDown={startInspectorResize}
+            />
+            <InspectorPane widthPx={inspectorWidth} />
+          </>
+        )}
       </main>
 
       {/* Expressive Draggable Horizontal Split Handle */}
       <div
+        id="handle-resize-timeline"
+        className="fcp-split-handle-h"
         title="Drag to resize Viewer / Timeline height"
         onMouseDown={startVerticalResize}
-        style={{
-          height: 6,
-          margin: '-3px 0',
-          cursor: 'ns-resize',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 25,
-        }}
-      >
-        <div
-          style={{
-            width: 44,
-            height: 3.5,
-            borderRadius: 999,
-            background: 'var(--md-sys-color-outline-variant)',
-          }}
-        />
-      </div>
+      />
 
       <TimelinePane />
       <ShareModal />

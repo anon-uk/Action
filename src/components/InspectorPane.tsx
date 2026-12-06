@@ -11,6 +11,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
+import { NumericInput } from './NumericInput';
 import {
   createDefaultAudioSettings,
   createDefaultColorGrade,
@@ -88,7 +89,7 @@ const ColorWheel: React.FC<ColorWheelProps> = ({ label, value, onChange }) => {
   );
 };
 
-export const InspectorPane: React.FC = () => {
+export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
   const { state, dispatch, activeProject, selectedClip } = useEditor();
 
   const selectedTransition = state.selectedTransitionId
@@ -114,7 +115,10 @@ export const InspectorPane: React.FC = () => {
   ];
 
   return (
-    <aside className="fcp-pane fcp-inspector-pane">
+    <aside
+      className="fcp-pane fcp-inspector-pane"
+      style={widthPx ? { width: widthPx, maxWidth: 'none', flexShrink: 0 } : undefined}
+    >
       {/* Authentic FCP Inspector Tabs */}
       <div className="fcp-inspector-tabs">
         {tabs.map((t) => (
@@ -163,7 +167,22 @@ export const InspectorPane: React.FC = () => {
                   })
                 }
               />
-              <span className="fcp-insp-val">{selectedTransition.duration.toFixed(2)}s</span>
+              <NumericInput
+                value={selectedTransition.duration}
+                min={0.15}
+                max={2.5}
+                step={0.05}
+                decimals={2}
+                suffix="s"
+                ariaLabel="Transition Duration"
+                onChange={(v) =>
+                  dispatch({
+                    type: 'UPDATE_TRANSITION',
+                    transitionId: selectedTransition.id,
+                    duration: v,
+                  })
+                }
+              />
               <span />
             </div>
           </div>
@@ -226,359 +245,450 @@ export const InspectorPane: React.FC = () => {
               </button>
             </div>
 
-            {/* VIDEO INSPECTOR */}
             <div key={state.inspectorTab} className="m3-tab-animate">
-            {state.inspectorTab === 'video' && (
-              <>
-                {/* Compositing */}
-                <div className="fcp-insp-section">
-                  <div className="fcp-insp-section-header">
-                    <span>Compositing</span>
-                  </div>
-                  <div className="fcp-insp-row">
-                    <span className="fcp-insp-label">Blend Mode</span>
-                    <select
-                      className="fcp-select"
-                      style={{ gridColumn: 'span 2' }}
-                      value={selectedClip.transform.blendMode}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: { blendMode: e.target.value as BlendMode },
-                        })
-                      }
-                    >
-                      <option value="source-over">Normal</option>
-                      <option value="screen">Screen</option>
-                      <option value="multiply">Multiply</option>
-                      <option value="overlay">Overlay</option>
-                      <option value="lighten">Lighten</option>
-                      <option value="darken">Darken</option>
-                    </select>
-                    <span />
-                  </div>
-                  <div className="fcp-insp-row">
-                    <span className="fcp-insp-label">Opacity</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      min={0}
-                      max={100}
-                      value={selectedClip.transform.opacity}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: { opacity: parseFloat(e.target.value) },
-                        })
-                      }
-                    />
-                    <span className="fcp-insp-val">{Math.round(selectedClip.transform.opacity)}%</span>
-                    <button
-                      className={`fcp-kf-btn ${hasKfAtPlayhead('opacity') ? 'active' : ''}`}
-                      title="Add / Remove Opacity Keyframe at Playhead"
-                      onClick={() =>
-                        dispatch({
-                          type: 'TOGGLE_KEYFRAME',
-                          clipId: selectedClip.id,
-                          param: 'opacity',
-                          localTime,
-                          value: selectedClip.transform.opacity,
-                        })
-                      }
-                    >
-                      <Diamond size={10} fill={hasKfAtPlayhead('opacity') ? 'currentColor' : 'none'} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Transform */}
-                <div className="fcp-insp-section">
-                  <div className="fcp-insp-section-header">
-                    <span>Transform</span>
-                    <button
-                      className="fcp-icon-btn"
-                      style={{ height: 20, minWidth: 20 }}
-                      title="Reset Transform"
-                      onClick={() =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: createDefaultTransform(),
-                        })
-                      }
-                    >
-                      <RotateCcw size={11} />
-                    </button>
-                  </div>
-
-                  <div className="fcp-insp-row">
-                    <span className="fcp-insp-label">Position X</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      min={-960}
-                      max={960}
-                      value={selectedClip.transform.x}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: { x: parseFloat(e.target.value) },
-                        })
-                      }
-                    />
-                    <span className="fcp-insp-val">{Math.round(selectedClip.transform.x)}px</span>
-                    <button
-                      className={`fcp-kf-btn ${hasKfAtPlayhead('x') ? 'active' : ''}`}
-                      title="Keyframe Position X"
-                      onClick={() =>
-                        dispatch({
-                          type: 'TOGGLE_KEYFRAME',
-                          clipId: selectedClip.id,
-                          param: 'x',
-                          localTime,
-                          value: selectedClip.transform.x,
-                        })
-                      }
-                    >
-                      <Diamond size={10} fill={hasKfAtPlayhead('x') ? 'currentColor' : 'none'} />
-                    </button>
-                  </div>
-
-                  <div className="fcp-insp-row">
-                    <span className="fcp-insp-label">Position Y</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      min={-540}
-                      max={540}
-                      value={selectedClip.transform.y}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: { y: parseFloat(e.target.value) },
-                        })
-                      }
-                    />
-                    <span className="fcp-insp-val">{Math.round(selectedClip.transform.y)}px</span>
-                    <button
-                      className={`fcp-kf-btn ${hasKfAtPlayhead('y') ? 'active' : ''}`}
-                      title="Keyframe Position Y"
-                      onClick={() =>
-                        dispatch({
-                          type: 'TOGGLE_KEYFRAME',
-                          clipId: selectedClip.id,
-                          param: 'y',
-                          localTime,
-                          value: selectedClip.transform.y,
-                        })
-                      }
-                    >
-                      <Diamond size={10} fill={hasKfAtPlayhead('y') ? 'currentColor' : 'none'} />
-                    </button>
-                  </div>
-
-                  <div className="fcp-insp-row">
-                    <span className="fcp-insp-label">Scale (All)</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      min={10}
-                      max={300}
-                      value={selectedClip.transform.scaleX}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: { scaleX: v, scaleY: v },
-                        });
-                      }}
-                    />
-                    <span className="fcp-insp-val">{Math.round(selectedClip.transform.scaleX)}%</span>
-                    <button
-                      className={`fcp-kf-btn ${hasKfAtPlayhead('scale') ? 'active' : ''}`}
-                      title="Keyframe Scale"
-                      onClick={() =>
-                        dispatch({
-                          type: 'TOGGLE_KEYFRAME',
-                          clipId: selectedClip.id,
-                          param: 'scale',
-                          localTime,
-                          value: selectedClip.transform.scaleX,
-                        })
-                      }
-                    >
-                      <Diamond size={10} fill={hasKfAtPlayhead('scale') ? 'currentColor' : 'none'} />
-                    </button>
-                  </div>
-
-                  <div className="fcp-insp-row">
-                    <span className="fcp-insp-label">Rotation</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      min={-180}
-                      max={180}
-                      value={selectedClip.transform.rotation}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_TRANSFORM',
-                          clipId: selectedClip.id,
-                          patch: { rotation: parseFloat(e.target.value) },
-                        })
-                      }
-                    />
-                    <span className="fcp-insp-val">{Math.round(selectedClip.transform.rotation)}°</span>
-                    <button
-                      className={`fcp-kf-btn ${hasKfAtPlayhead('rotation') ? 'active' : ''}`}
-                      title="Keyframe Rotation"
-                      onClick={() =>
-                        dispatch({
-                          type: 'TOGGLE_KEYFRAME',
-                          clipId: selectedClip.id,
-                          param: 'rotation',
-                          localTime,
-                          value: selectedClip.transform.rotation,
-                        })
-                      }
-                    >
-                      <Diamond size={10} fill={hasKfAtPlayhead('rotation') ? 'currentColor' : 'none'} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Crop */}
-                <div className="fcp-insp-section">
-                  <div className="fcp-insp-section-header">
-                    <span>Crop (Trim)</span>
-                    <button
-                      className="fcp-icon-btn"
-                      style={{ height: 20, minWidth: 20 }}
-                      title="Reset Crop"
-                      onClick={() =>
-                        dispatch({
-                          type: 'UPDATE_CLIP_CROP',
-                          clipId: selectedClip.id,
-                          patch: createDefaultCrop(),
-                        })
-                      }
-                    >
-                      <RotateCcw size={11} />
-                    </button>
-                  </div>
-                  {(['left', 'right', 'top', 'bottom'] as const).map((edge) => (
-                    <div className="fcp-insp-row" key={edge}>
-                      <span className="fcp-insp-label" style={{ textTransform: 'capitalize' }}>
-                        {edge}
-                      </span>
+              {/* VIDEO INSPECTOR */}
+              {state.inspectorTab === 'video' && (
+                <>
+                  {/* Compositing */}
+                  <div className="fcp-insp-section">
+                    <div className="fcp-insp-section-header">
+                      <span>Compositing</span>
+                    </div>
+                    <div className="fcp-insp-row">
+                      <span className="fcp-insp-label">Blend Mode</span>
+                      <select
+                        className="fcp-select"
+                        style={{ gridColumn: 'span 2' }}
+                        value={selectedClip.transform.blendMode}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { blendMode: e.target.value as BlendMode },
+                          })
+                        }
+                      >
+                        <option value="source-over">Normal</option>
+                        <option value="screen">Screen</option>
+                        <option value="multiply">Multiply</option>
+                        <option value="overlay">Overlay</option>
+                        <option value="lighten">Lighten</option>
+                        <option value="darken">Darken</option>
+                      </select>
+                      <span />
+                    </div>
+                    <div className="fcp-insp-row">
+                      <span className="fcp-insp-label">Opacity</span>
                       <input
                         type="range"
                         className="fcp-range"
                         min={0}
-                        max={48}
-                        value={selectedClip.crop[edge]}
+                        max={100}
+                        value={selectedClip.transform.opacity}
                         onChange={(e) =>
                           dispatch({
-                            type: 'UPDATE_CLIP_CROP',
+                            type: 'UPDATE_CLIP_TRANSFORM',
                             clipId: selectedClip.id,
-                            patch: { [edge]: parseFloat(e.target.value) },
+                            patch: { opacity: parseFloat(e.target.value) },
                           })
                         }
                       />
-                      <span className="fcp-insp-val">{Math.round(selectedClip.crop[edge])}%</span>
-                      <span />
-                    </div>
-                  ))}
-                </div>
-
-                {/* Applied Effects */}
-                <div className="fcp-insp-section" style={{ borderBottom: 'none' }}>
-                  <div className="fcp-insp-section-header">
-                    <span>Effects ({selectedClip.effects.length})</span>
-                    <button
-                      className="fcp-icon-btn"
-                      style={{ height: 20, fontSize: 10 }}
-                      onClick={() => dispatch({ type: 'SET_EFFECTS_DRAWER_TAB', tab: 'effects', open: true })}
-                    >
-                      + Browse
-                    </button>
-                  </div>
-                  {selectedClip.effects.length === 0 ? (
-                    <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
-                      Drag an effect from the Effects drawer (⌘5) onto this clip.
-                    </div>
-                  ) : (
-                    selectedClip.effects.map((fx) => (
-                      <div
-                        key={fx.id}
-                        style={{
-                          background: 'rgba(255,255,255,0.04)',
-                          borderRadius: 8,
-                          padding: '6px 8px',
-                          marginBottom: 6,
-                        }}
+                      <NumericInput
+                        value={selectedClip.transform.opacity}
+                        min={0}
+                        max={100}
+                        suffix="%"
+                        ariaLabel="Opacity"
+                        onChange={(v) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { opacity: v },
+                          })
+                        }
+                      />
+                      <button
+                        className={`fcp-kf-btn ${hasKfAtPlayhead('opacity') ? 'active' : ''}`}
+                        title="Add / Remove Opacity Keyframe at Playhead"
+                        onClick={() =>
+                          dispatch({
+                            type: 'TOGGLE_KEYFRAME',
+                            clipId: selectedClip.id,
+                            param: 'opacity',
+                            localTime,
+                            value: selectedClip.transform.opacity,
+                          })
+                        }
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 500 }}>
+                        <Diamond size={10} fill={hasKfAtPlayhead('opacity') ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Transform */}
+                  <div className="fcp-insp-section">
+                    <div className="fcp-insp-section-header">
+                      <span>Transform</span>
+                      <button
+                        className="fcp-icon-btn"
+                        style={{ height: 22, minWidth: 22 }}
+                        title="Reset Transform"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: createDefaultTransform(),
+                          })
+                        }
+                      >
+                        <RotateCcw size={11} />
+                      </button>
+                    </div>
+
+                    <div className="fcp-insp-row">
+                      <span className="fcp-insp-label">Position X</span>
+                      <input
+                        type="range"
+                        className="fcp-range"
+                        min={-960}
+                        max={960}
+                        value={selectedClip.transform.x}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { x: parseFloat(e.target.value) },
+                          })
+                        }
+                      />
+                      <NumericInput
+                        value={selectedClip.transform.x}
+                        min={-960}
+                        max={960}
+                        suffix="px"
+                        ariaLabel="Position X"
+                        onChange={(v) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { x: v },
+                          })
+                        }
+                      />
+                      <button
+                        className={`fcp-kf-btn ${hasKfAtPlayhead('x') ? 'active' : ''}`}
+                        title="Keyframe Position X"
+                        onClick={() =>
+                          dispatch({
+                            type: 'TOGGLE_KEYFRAME',
+                            clipId: selectedClip.id,
+                            param: 'x',
+                            localTime,
+                            value: selectedClip.transform.x,
+                          })
+                        }
+                      >
+                        <Diamond size={10} fill={hasKfAtPlayhead('x') ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+
+                    <div className="fcp-insp-row">
+                      <span className="fcp-insp-label">Position Y</span>
+                      <input
+                        type="range"
+                        className="fcp-range"
+                        min={-540}
+                        max={540}
+                        value={selectedClip.transform.y}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { y: parseFloat(e.target.value) },
+                          })
+                        }
+                      />
+                      <NumericInput
+                        value={selectedClip.transform.y}
+                        min={-540}
+                        max={540}
+                        suffix="px"
+                        ariaLabel="Position Y"
+                        onChange={(v) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { y: v },
+                          })
+                        }
+                      />
+                      <button
+                        className={`fcp-kf-btn ${hasKfAtPlayhead('y') ? 'active' : ''}`}
+                        title="Keyframe Position Y"
+                        onClick={() =>
+                          dispatch({
+                            type: 'TOGGLE_KEYFRAME',
+                            clipId: selectedClip.id,
+                            param: 'y',
+                            localTime,
+                            value: selectedClip.transform.y,
+                          })
+                        }
+                      >
+                        <Diamond size={10} fill={hasKfAtPlayhead('y') ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+
+                    <div className="fcp-insp-row">
+                      <span className="fcp-insp-label">Scale (All)</span>
+                      <input
+                        type="range"
+                        className="fcp-range"
+                        min={10}
+                        max={300}
+                        value={selectedClip.transform.scaleX}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { scaleX: v, scaleY: v },
+                          });
+                        }}
+                      />
+                      <NumericInput
+                        value={selectedClip.transform.scaleX}
+                        min={10}
+                        max={300}
+                        suffix="%"
+                        ariaLabel="Scale"
+                        onChange={(v) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { scaleX: v, scaleY: v },
+                          })
+                        }
+                      />
+                      <button
+                        className={`fcp-kf-btn ${hasKfAtPlayhead('scale') ? 'active' : ''}`}
+                        title="Keyframe Scale"
+                        onClick={() =>
+                          dispatch({
+                            type: 'TOGGLE_KEYFRAME',
+                            clipId: selectedClip.id,
+                            param: 'scale',
+                            localTime,
+                            value: selectedClip.transform.scaleX,
+                          })
+                        }
+                      >
+                        <Diamond size={10} fill={hasKfAtPlayhead('scale') ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+
+                    <div className="fcp-insp-row">
+                      <span className="fcp-insp-label">Rotation</span>
+                      <input
+                        type="range"
+                        className="fcp-range"
+                        min={-180}
+                        max={180}
+                        value={selectedClip.transform.rotation}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { rotation: parseFloat(e.target.value) },
+                          })
+                        }
+                      />
+                      <NumericInput
+                        value={selectedClip.transform.rotation}
+                        min={-180}
+                        max={180}
+                        suffix="°"
+                        ariaLabel="Rotation"
+                        onChange={(v) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_TRANSFORM',
+                            clipId: selectedClip.id,
+                            patch: { rotation: v },
+                          })
+                        }
+                      />
+                      <button
+                        className={`fcp-kf-btn ${hasKfAtPlayhead('rotation') ? 'active' : ''}`}
+                        title="Keyframe Rotation"
+                        onClick={() =>
+                          dispatch({
+                            type: 'TOGGLE_KEYFRAME',
+                            clipId: selectedClip.id,
+                            param: 'rotation',
+                            localTime,
+                            value: selectedClip.transform.rotation,
+                          })
+                        }
+                      >
+                        <Diamond size={10} fill={hasKfAtPlayhead('rotation') ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Crop */}
+                  <div className="fcp-insp-section">
+                    <div className="fcp-insp-section-header">
+                      <span>Crop (Trim)</span>
+                      <button
+                        className="fcp-icon-btn"
+                        style={{ height: 22, minWidth: 22 }}
+                        title="Reset Crop"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_CROP',
+                            clipId: selectedClip.id,
+                            patch: createDefaultCrop(),
+                          })
+                        }
+                      >
+                        <RotateCcw size={11} />
+                      </button>
+                    </div>
+                    {(['left', 'right', 'top', 'bottom'] as const).map((edge) => (
+                      <div className="fcp-insp-row" key={edge}>
+                        <span className="fcp-insp-label" style={{ textTransform: 'capitalize' }}>
+                          {edge}
+                        </span>
+                        <input
+                          type="range"
+                          className="fcp-range"
+                          min={0}
+                          max={48}
+                          value={selectedClip.crop[edge]}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_CLIP_CROP',
+                              clipId: selectedClip.id,
+                              patch: { [edge]: parseFloat(e.target.value) },
+                            })
+                          }
+                        />
+                        <NumericInput
+                          value={selectedClip.crop[edge]}
+                          min={0}
+                          max={48}
+                          suffix="%"
+                          ariaLabel={`Crop ${edge}`}
+                          onChange={(v) =>
+                            dispatch({
+                              type: 'UPDATE_CLIP_CROP',
+                              clipId: selectedClip.id,
+                              patch: { [edge]: v },
+                            })
+                          }
+                        />
+                        <span />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Applied Effects */}
+                  <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
+                    <div className="fcp-insp-section-header">
+                      <span>Effects ({selectedClip.effects.length})</span>
+                      <button
+                        className="fcp-icon-btn"
+                        style={{ height: 22, fontSize: 10 }}
+                        onClick={() => dispatch({ type: 'SET_EFFECTS_DRAWER_TAB', tab: 'effects', open: true })}
+                      >
+                        + Browse
+                      </button>
+                    </div>
+                    {selectedClip.effects.length === 0 ? (
+                      <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
+                        Drag an effect from the Effects drawer (⌘5) onto this clip.
+                      </div>
+                    ) : (
+                      selectedClip.effects.map((fx) => (
+                        <div
+                          key={fx.id}
+                          style={{
+                            background: 'rgba(255,255,255,0.04)',
+                            borderRadius: 10,
+                            padding: '7px 8px',
+                            marginBottom: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 500 }}>
+                              <input
+                                type="checkbox"
+                                checked={fx.enabled}
+                                onChange={(e) =>
+                                  dispatch({
+                                    type: 'UPDATE_EFFECT',
+                                    clipId: selectedClip.id,
+                                    effectId: fx.id,
+                                    patch: { enabled: e.target.checked },
+                                  })
+                                }
+                              />
+                              {fx.name}
+                            </label>
+                            <button
+                              className="fcp-icon-btn"
+                              style={{ height: 20, minWidth: 20 }}
+                              onClick={() =>
+                                dispatch({ type: 'REMOVE_EFFECT', clipId: selectedClip.id, effectId: fx.id })
+                              }
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                          <div className="fcp-insp-row" style={{ marginBottom: 0 }}>
+                            <span className="fcp-insp-label">Amount</span>
                             <input
-                              type="checkbox"
-                              checked={fx.enabled}
+                              type="range"
+                              className="fcp-range"
+                              min={0}
+                              max={100}
+                              value={fx.intensity}
                               onChange={(e) =>
                                 dispatch({
                                   type: 'UPDATE_EFFECT',
                                   clipId: selectedClip.id,
                                   effectId: fx.id,
-                                  patch: { enabled: e.target.checked },
+                                  patch: { intensity: parseFloat(e.target.value) },
                                 })
                               }
                             />
-                            {fx.name}
-                          </label>
-                          <button
-                            className="fcp-icon-btn"
-                            style={{ height: 18, minWidth: 18 }}
-                            onClick={() =>
-                              dispatch({ type: 'REMOVE_EFFECT', clipId: selectedClip.id, effectId: fx.id })
-                            }
-                          >
-                            <Trash2 size={11} />
-                          </button>
+                            <NumericInput
+                              value={fx.intensity}
+                              min={0}
+                              max={100}
+                              suffix="%"
+                              ariaLabel={`${fx.name} Amount`}
+                              onChange={(v) =>
+                                dispatch({
+                                  type: 'UPDATE_EFFECT',
+                                  clipId: selectedClip.id,
+                                  effectId: fx.id,
+                                  patch: { intensity: v },
+                                })
+                              }
+                            />
+                            <span />
+                          </div>
                         </div>
-                        <div className="fcp-insp-row" style={{ marginBottom: 0 }}>
-                          <span className="fcp-insp-label">Amount</span>
-                          <input
-                            type="range"
-                            className="fcp-range"
-                            min={0}
-                            max={100}
-                            value={fx.intensity}
-                            onChange={(e) =>
-                              dispatch({
-                                type: 'UPDATE_EFFECT',
-                                clipId: selectedClip.id,
-                                effectId: fx.id,
-                                patch: { intensity: parseFloat(e.target.value) },
-                              })
-                            }
-                          />
-                          <span className="fcp-insp-val">{Math.round(fx.intensity)}%</span>
-                          <span />
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </>
-            )}
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
 
-            {/* COLOR WHEELS INSPECTOR */}
-            {state.inspectorTab === 'color' && (
-              <>
-                <div className="fcp-insp-section">
+              {/* COLOR WHEELS INSPECTOR */}
+              {state.inspectorTab === 'color' && (
+                <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
                   <div className="fcp-insp-section-header">
                     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <input
@@ -596,7 +706,7 @@ export const InspectorPane: React.FC = () => {
                     </label>
                     <button
                       className="fcp-icon-btn"
-                      style={{ height: 20, minWidth: 20 }}
+                      style={{ height: 22, minWidth: 22 }}
                       title="Reset Color Grade"
                       onClick={() =>
                         dispatch({
@@ -618,10 +728,9 @@ export const InspectorPane: React.FC = () => {
                         className="fcp-icon-btn"
                         style={{
                           fontSize: 10,
-                          height: 22,
+                          height: 24,
                           background: 'rgba(255,255,255,0.06)',
-                          borderRadius: 999,
-                          padding: '0 8px',
+                          padding: '0 9px',
                         }}
                         onClick={() =>
                           dispatch({
@@ -707,283 +816,354 @@ export const InspectorPane: React.FC = () => {
                           })
                         }
                       />
-                      <span className="fcp-insp-val">{Math.round(selectedClip.color[key])}</span>
+                      <NumericInput
+                        value={selectedClip.color[key]}
+                        min={-100}
+                        max={100}
+                        ariaLabel={label}
+                        onChange={(v) =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_COLOR',
+                            clipId: selectedClip.id,
+                            patch: { [key]: v },
+                          })
+                        }
+                      />
                       <span />
                     </div>
                   ))}
                 </div>
-              </>
-            )}
+              )}
 
-            {/* AUDIO INSPECTOR */}
-            {state.inspectorTab === 'audio' && (
-              <div className="fcp-insp-section" style={{ borderBottom: 'none' }}>
-                <div className="fcp-insp-section-header">
-                  <span>Volume & Pan</span>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    <button
-                      className={`fcp-icon-btn ${selectedClip.audio.muted ? 'active' : ''}`}
-                      style={{ height: 20 }}
-                      onClick={() =>
+              {/* AUDIO INSPECTOR */}
+              {state.inspectorTab === 'audio' && (
+                <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
+                  <div className="fcp-insp-section-header">
+                    <span>Volume & Pan</span>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        className={`fcp-icon-btn ${selectedClip.audio.muted ? 'active' : ''}`}
+                        style={{ height: 22 }}
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_AUDIO',
+                            clipId: selectedClip.id,
+                            patch: { muted: !selectedClip.audio.muted },
+                          })
+                        }
+                      >
+                        {selectedClip.audio.muted ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                      </button>
+                      <button
+                        className="fcp-icon-btn"
+                        style={{ height: 22, minWidth: 22 }}
+                        title="Reset Audio"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CLIP_AUDIO',
+                            clipId: selectedClip.id,
+                            patch: createDefaultAudioSettings(),
+                          })
+                        }
+                      >
+                        <RotateCcw size={11} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="fcp-insp-row">
+                    <span className="fcp-insp-label">Volume</span>
+                    <input
+                      type="range"
+                      className="fcp-range"
+                      min={-60}
+                      max={12}
+                      step={0.5}
+                      value={selectedClip.audio.volumeDb}
+                      onChange={(e) =>
                         dispatch({
                           type: 'UPDATE_CLIP_AUDIO',
                           clipId: selectedClip.id,
-                          patch: { muted: !selectedClip.audio.muted },
+                          patch: { volumeDb: parseFloat(e.target.value) },
                         })
                       }
-                    >
-                      {selectedClip.audio.muted ? <VolumeX size={11} /> : <Volume2 size={11} />}
-                    </button>
-                    <button
-                      className="fcp-icon-btn"
-                      style={{ height: 20, minWidth: 20 }}
-                      title="Reset Audio"
-                      onClick={() =>
+                    />
+                    <NumericInput
+                      value={selectedClip.audio.volumeDb}
+                      min={-60}
+                      max={12}
+                      step={0.5}
+                      decimals={1}
+                      suffix="dB"
+                      ariaLabel="Volume dB"
+                      onChange={(v) =>
                         dispatch({
                           type: 'UPDATE_CLIP_AUDIO',
                           clipId: selectedClip.id,
-                          patch: createDefaultAudioSettings(),
+                          patch: { volumeDb: v },
                         })
                       }
-                    >
-                      <RotateCcw size={11} />
-                    </button>
+                    />
+                    <span />
+                  </div>
+
+                  <div className="fcp-insp-row">
+                    <span className="fcp-insp-label">Pan</span>
+                    <input
+                      type="range"
+                      className="fcp-range"
+                      min={-100}
+                      max={100}
+                      value={selectedClip.audio.pan}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_AUDIO',
+                          clipId: selectedClip.id,
+                          patch: { pan: parseFloat(e.target.value) },
+                        })
+                      }
+                    />
+                    <NumericInput
+                      value={selectedClip.audio.pan}
+                      min={-100}
+                      max={100}
+                      ariaLabel="Audio Pan"
+                      onChange={(v) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_AUDIO',
+                          clipId: selectedClip.id,
+                          patch: { pan: v },
+                        })
+                      }
+                    />
+                    <span />
+                  </div>
+
+                  <div className="fcp-insp-row">
+                    <span className="fcp-insp-label">Fade In</span>
+                    <input
+                      type="range"
+                      className="fcp-range"
+                      min={0}
+                      max={Math.min(5, selectedClip.duration / 2)}
+                      step={0.1}
+                      value={selectedClip.audio.fadeIn}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_AUDIO',
+                          clipId: selectedClip.id,
+                          patch: { fadeIn: parseFloat(e.target.value) },
+                        })
+                      }
+                    />
+                    <NumericInput
+                      value={selectedClip.audio.fadeIn}
+                      min={0}
+                      max={Math.min(5, selectedClip.duration / 2)}
+                      step={0.1}
+                      decimals={1}
+                      suffix="s"
+                      ariaLabel="Fade In Seconds"
+                      onChange={(v) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_AUDIO',
+                          clipId: selectedClip.id,
+                          patch: { fadeIn: v },
+                        })
+                      }
+                    />
+                    <span />
+                  </div>
+
+                  <div className="fcp-insp-row">
+                    <span className="fcp-insp-label">Fade Out</span>
+                    <input
+                      type="range"
+                      className="fcp-range"
+                      min={0}
+                      max={Math.min(5, selectedClip.duration / 2)}
+                      step={0.1}
+                      value={selectedClip.audio.fadeOut}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_AUDIO',
+                          clipId: selectedClip.id,
+                          patch: { fadeOut: parseFloat(e.target.value) },
+                        })
+                      }
+                    />
+                    <NumericInput
+                      value={selectedClip.audio.fadeOut}
+                      min={0}
+                      max={Math.min(5, selectedClip.duration / 2)}
+                      step={0.1}
+                      decimals={1}
+                      suffix="s"
+                      ariaLabel="Fade Out Seconds"
+                      onChange={(v) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_AUDIO',
+                          clipId: selectedClip.id,
+                          patch: { fadeOut: v },
+                        })
+                      }
+                    />
+                    <span />
                   </div>
                 </div>
+              )}
 
-                <div className="fcp-insp-row">
-                  <span className="fcp-insp-label">Volume</span>
-                  <input
-                    type="range"
-                    className="fcp-range"
-                    min={-60}
-                    max={12}
-                    step={0.5}
-                    value={selectedClip.audio.volumeDb}
-                    onChange={(e) =>
-                      dispatch({
-                        type: 'UPDATE_CLIP_AUDIO',
-                        clipId: selectedClip.id,
-                        patch: { volumeDb: parseFloat(e.target.value) },
-                      })
-                    }
-                  />
-                  <span className="fcp-insp-val">
-                    {selectedClip.audio.volumeDb <= -59
-                      ? '-∞'
-                      : `${selectedClip.audio.volumeDb > 0 ? '+' : ''}${selectedClip.audio.volumeDb.toFixed(1)}dB`}
-                  </span>
-                  <span />
-                </div>
-
-                <div className="fcp-insp-row">
-                  <span className="fcp-insp-label">Pan</span>
-                  <input
-                    type="range"
-                    className="fcp-range"
-                    min={-100}
-                    max={100}
-                    value={selectedClip.audio.pan}
-                    onChange={(e) =>
-                      dispatch({
-                        type: 'UPDATE_CLIP_AUDIO',
-                        clipId: selectedClip.id,
-                        patch: { pan: parseFloat(e.target.value) },
-                      })
-                    }
-                  />
-                  <span className="fcp-insp-val">
-                    {selectedClip.audio.pan === 0
-                      ? 'C'
-                      : selectedClip.audio.pan < 0
-                      ? `L${Math.abs(Math.round(selectedClip.audio.pan))}`
-                      : `R${Math.round(selectedClip.audio.pan)}`}
-                  </span>
-                  <span />
-                </div>
-
-                <div className="fcp-insp-row">
-                  <span className="fcp-insp-label">Fade In</span>
-                  <input
-                    type="range"
-                    className="fcp-range"
-                    min={0}
-                    max={Math.min(5, selectedClip.duration / 2)}
-                    step={0.1}
-                    value={selectedClip.audio.fadeIn}
-                    onChange={(e) =>
-                      dispatch({
-                        type: 'UPDATE_CLIP_AUDIO',
-                        clipId: selectedClip.id,
-                        patch: { fadeIn: parseFloat(e.target.value) },
-                      })
-                    }
-                  />
-                  <span className="fcp-insp-val">{selectedClip.audio.fadeIn.toFixed(1)}s</span>
-                  <span />
-                </div>
-
-                <div className="fcp-insp-row">
-                  <span className="fcp-insp-label">Fade Out</span>
-                  <input
-                    type="range"
-                    className="fcp-range"
-                    min={0}
-                    max={Math.min(5, selectedClip.duration / 2)}
-                    step={0.1}
-                    value={selectedClip.audio.fadeOut}
-                    onChange={(e) =>
-                      dispatch({
-                        type: 'UPDATE_CLIP_AUDIO',
-                        clipId: selectedClip.id,
-                        patch: { fadeOut: parseFloat(e.target.value) },
-                      })
-                    }
-                  />
-                  <span className="fcp-insp-val">{selectedClip.audio.fadeOut.toFixed(1)}s</span>
-                  <span />
-                </div>
-              </div>
-            )}
-
-            {/* TITLE INSPECTOR */}
-            {state.inspectorTab === 'title' && (
-              <div className="fcp-insp-section" style={{ borderBottom: 'none' }}>
-                {!selectedClip.title ? (
-                  <div style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>
-                    Select a Title clip on the timeline to edit text typography and styling.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div>
-                      <div style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)', marginBottom: 4 }}>
-                        Headline Text
+              {/* TITLE INSPECTOR */}
+              {state.inspectorTab === 'title' && (
+                <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
+                  {!selectedClip.title ? (
+                    <div style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>
+                      Select a Title clip on the timeline to edit text typography and styling.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)', marginBottom: 4 }}>
+                          Headline Text
+                        </div>
+                        <input
+                          className="fcp-input"
+                          style={{ width: '100%', height: 28 }}
+                          value={selectedClip.title.text}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_CLIP_TITLE',
+                              clipId: selectedClip.id,
+                              patch: { text: e.target.value },
+                            })
+                          }
+                        />
                       </div>
-                      <input
-                        className="fcp-input"
-                        style={{ width: '100%', height: 28 }}
-                        value={selectedClip.title.text}
-                        onChange={(e) =>
-                          dispatch({
-                            type: 'UPDATE_CLIP_TITLE',
-                            clipId: selectedClip.id,
-                            patch: { text: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)', marginBottom: 4 }}>
-                        Subtitle / Caption
+                      <div>
+                        <div style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)', marginBottom: 4 }}>
+                          Subtitle / Caption
+                        </div>
+                        <input
+                          className="fcp-input"
+                          style={{ width: '100%', height: 28 }}
+                          value={selectedClip.title.subtitle || ''}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_CLIP_TITLE',
+                              clipId: selectedClip.id,
+                              patch: { subtitle: e.target.value },
+                            })
+                          }
+                        />
                       </div>
-                      <input
-                        className="fcp-input"
-                        style={{ width: '100%', height: 28 }}
-                        value={selectedClip.title.subtitle || ''}
-                        onChange={(e) =>
-                          dispatch({
-                            type: 'UPDATE_CLIP_TITLE',
-                            clipId: selectedClip.id,
-                            patch: { subtitle: e.target.value },
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="fcp-insp-row">
-                      <span className="fcp-insp-label">Size</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
-                        min={20}
-                        max={140}
-                        value={selectedClip.title.fontSize}
-                        onChange={(e) =>
-                          dispatch({
-                            type: 'UPDATE_CLIP_TITLE',
-                            clipId: selectedClip.id,
-                            patch: { fontSize: parseFloat(e.target.value) },
-                          })
-                        }
-                      />
-                      <span className="fcp-insp-val">{selectedClip.title.fontSize}px</span>
-                      <span />
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
-                        Text
+                      <div className="fcp-insp-row">
+                        <span className="fcp-insp-label">Size</span>
                         <input
-                          type="color"
-                          value={selectedClip.title.color}
+                          type="range"
+                          className="fcp-range"
+                          min={20}
+                          max={140}
+                          value={selectedClip.title.fontSize}
                           onChange={(e) =>
                             dispatch({
                               type: 'UPDATE_CLIP_TITLE',
                               clipId: selectedClip.id,
-                              patch: { color: e.target.value },
+                              patch: { fontSize: parseFloat(e.target.value) },
                             })
                           }
                         />
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
-                        Accent
-                        <input
-                          type="color"
-                          value={selectedClip.title.accentColor}
-                          onChange={(e) =>
+                        <NumericInput
+                          value={selectedClip.title.fontSize}
+                          min={20}
+                          max={140}
+                          suffix="px"
+                          ariaLabel="Title Font Size"
+                          onChange={(v) =>
                             dispatch({
                               type: 'UPDATE_CLIP_TITLE',
                               clipId: selectedClip.id,
-                              patch: { accentColor: e.target.value },
+                              patch: { fontSize: v },
                             })
                           }
                         />
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedClip.title.showBackground}
-                          onChange={(e) =>
-                            dispatch({
-                              type: 'UPDATE_CLIP_TITLE',
-                              clipId: selectedClip.id,
-                              patch: { showBackground: e.target.checked },
-                            })
-                          }
-                        />
-                        Matte
-                      </label>
+                        <span />
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                          Text
+                          <input
+                            type="color"
+                            value={selectedClip.title.color}
+                            onChange={(e) =>
+                              dispatch({
+                                type: 'UPDATE_CLIP_TITLE',
+                                clipId: selectedClip.id,
+                                patch: { color: e.target.value },
+                              })
+                            }
+                          />
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                          Accent
+                          <input
+                            type="color"
+                            value={selectedClip.title.accentColor}
+                            onChange={(e) =>
+                              dispatch({
+                                type: 'UPDATE_CLIP_TITLE',
+                                clipId: selectedClip.id,
+                                patch: { accentColor: e.target.value },
+                              })
+                            }
+                          />
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 }}>
+                          <input
+                            type="checkbox"
+                            checked={selectedClip.title.showBackground}
+                            onChange={(e) =>
+                              dispatch({
+                                type: 'UPDATE_CLIP_TITLE',
+                                clipId: selectedClip.id,
+                                patch: { showBackground: e.target.checked },
+                              })
+                            }
+                          />
+                          Matte
+                        </label>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
 
-            {/* INFO INSPECTOR */}
-            {state.inspectorTab === 'info' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--fcp-text-secondary)' }}>Start Timecode</span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>
-                    {formatTimecode(selectedClip.startTime, activeProject.fps)}
-                  </span>
+              {/* INFO INSPECTOR */}
+              {state.inspectorTab === 'info' && (
+                <div className="fcp-insp-section" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11, marginBottom: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--fcp-text-secondary)' }}>Start Timecode</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>
+                      {formatTimecode(selectedClip.startTime, activeProject.fps)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--fcp-text-secondary)' }}>Duration</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>
+                      {formatTimecode(selectedClip.duration, activeProject.fps)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--fcp-text-secondary)' }}>Source In</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>
+                      {formatTimecode(selectedClip.sourceIn, activeProject.fps)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--fcp-text-secondary)' }}>Storyline Role</span>
+                    <span>{selectedClip.lane === 0 ? 'Primary Storyline' : `Connected (Lane ${selectedClip.lane})`}</span>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--fcp-text-secondary)' }}>Duration</span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>
-                    {formatTimecode(selectedClip.duration, activeProject.fps)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--fcp-text-secondary)' }}>Source In</span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>
-                    {formatTimecode(selectedClip.sourceIn, activeProject.fps)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--fcp-text-secondary)' }}>Storyline Role</span>
-                  <span>{selectedClip.lane === 0 ? 'Primary Storyline' : `Connected (Lane ${selectedClip.lane})`}</span>
-                </div>
-              </div>
-            )}
+              )}
             </div>
           </>
         )}

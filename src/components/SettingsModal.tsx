@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
+import { NumericInput } from './NumericInput';
 import type { ThemeSeed, UiDensity } from '../types/editor';
 
 type SettingsTab = 'appearance' | 'editing' | 'audio' | 'export';
@@ -192,18 +193,28 @@ export const SettingsModal: React.FC = () => {
                       <div>
                         <div style={{ fontWeight: 600, fontSize: 11.5 }}>Timeline Clip Height</div>
                         <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
-                          Vertical height of Primary Storyline clips ({state.clipHeight}px)
+                          Vertical height of Primary Storyline clips
                         </div>
                       </div>
-                      <input
-                        type="range"
-                        className="fcp-range"
-                        style={{ width: 150 }}
-                        min={48}
-                        max={92}
-                        value={state.clipHeight}
-                        onChange={(e) => dispatch({ type: 'SET_CLIP_HEIGHT', height: parseInt(e.target.value, 10) })}
-                      />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="range"
+                          className="fcp-range"
+                          style={{ width: 110 }}
+                          min={48}
+                          max={92}
+                          value={state.clipHeight}
+                          onChange={(e) => dispatch({ type: 'SET_CLIP_HEIGHT', height: parseInt(e.target.value, 10) })}
+                        />
+                        <NumericInput
+                          value={state.clipHeight}
+                          min={48}
+                          max={92}
+                          suffix="px"
+                          ariaLabel="Timeline Clip Height"
+                          onChange={(v) => dispatch({ type: 'SET_CLIP_HEIGHT', height: v })}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -218,38 +229,62 @@ export const SettingsModal: React.FC = () => {
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 11.5 }}>Default Transition Duration</div>
                       <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
-                        Used when pressing ⌘T ({settings.defaultTransitionDuration.toFixed(2)}s)
+                        Used when pressing ⌘T
                       </div>
                     </div>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      style={{ width: 140 }}
-                      min={0.25}
-                      max={2.0}
-                      step={0.05}
-                      value={settings.defaultTransitionDuration}
-                      onChange={(e) => update({ defaultTransitionDuration: parseFloat(e.target.value) })}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input
+                        type="range"
+                        className="fcp-range"
+                        style={{ width: 110 }}
+                        min={0.25}
+                        max={2.0}
+                        step={0.05}
+                        value={settings.defaultTransitionDuration}
+                        onChange={(e) => update({ defaultTransitionDuration: parseFloat(e.target.value) })}
+                      />
+                      <NumericInput
+                        value={settings.defaultTransitionDuration}
+                        min={0.25}
+                        max={2.0}
+                        step={0.05}
+                        decimals={2}
+                        suffix="s"
+                        ariaLabel="Default Transition Duration"
+                        onChange={(v) => update({ defaultTransitionDuration: v })}
+                      />
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 11.5 }}>Default Still / Title Duration</div>
                       <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
-                        Duration for new images & titles ({settings.defaultStillDuration.toFixed(1)}s)
+                        Duration for new images & titles
                       </div>
                     </div>
-                    <input
-                      type="range"
-                      className="fcp-range"
-                      style={{ width: 140 }}
-                      min={2}
-                      max={10}
-                      step={0.5}
-                      value={settings.defaultStillDuration}
-                      onChange={(e) => update({ defaultStillDuration: parseFloat(e.target.value) })}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input
+                        type="range"
+                        className="fcp-range"
+                        style={{ width: 110 }}
+                        min={2}
+                        max={10}
+                        step={0.5}
+                        value={settings.defaultStillDuration}
+                        onChange={(e) => update({ defaultStillDuration: parseFloat(e.target.value) })}
+                      />
+                      <NumericInput
+                        value={settings.defaultStillDuration}
+                        min={2}
+                        max={10}
+                        step={0.5}
+                        decimals={1}
+                        suffix="s"
+                        ariaLabel="Default Still Duration"
+                        onChange={(v) => update({ defaultStillDuration: v })}
+                      />
+                    </div>
                   </div>
 
                   <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>

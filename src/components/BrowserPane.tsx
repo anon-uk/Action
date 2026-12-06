@@ -20,7 +20,7 @@ import { formatShortDuration } from '../utils/timecode';
 import { importLocalFile } from '../utils/demoMedia';
 import type { BrowserFilter, MediaAsset } from '../types/editor';
 
-export const BrowserPane: React.FC = () => {
+export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
   const { state, dispatch, activeProject } = useEditor();
   const [skimmedCardId, setSkimmedCardId] = useState<string | null>(null);
   const [skimmedPct, setSkimmedPct] = useState<number>(0);
@@ -111,6 +111,7 @@ export const BrowserPane: React.FC = () => {
   return (
     <section
       className="fcp-pane fcp-browser-pane"
+      style={widthPx ? { width: widthPx, maxWidth: 'none', flexShrink: 0 } : undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDropFiles}
     >

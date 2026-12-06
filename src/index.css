@@ -478,21 +478,20 @@ input[type='color']::-webkit-color-swatch {
   opacity: 0.08;
 }
 
-/* Expressive shape morph on press: pill -> expressive squircle! */
+/* Smooth press feedback without sharp square snap */
 .fcp-icon-btn:active {
-  transform: scale(0.92);
-  border-radius: 10px;
+  transform: scale(0.95);
 }
 
 .fcp-icon-btn:active::after {
   opacity: 0.14;
 }
 
-/* Active toggle morphs to expressive squircle with tonal container */
+/* Active toggle keeps soft rounded pill shape */
 .fcp-icon-btn.active {
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  border-radius: 11px;
+  border-radius: var(--md-shape-full);
 }
 
 .fcp-icon-btn.primary {
@@ -510,8 +509,7 @@ input[type='color']::-webkit-color-swatch {
 }
 
 .fcp-icon-btn.primary:active {
-  transform: scale(0.94);
-  border-radius: 12px;
+  transform: scale(0.95);
 }
 
 .fcp-icon-btn:disabled {
@@ -519,7 +517,7 @@ input[type='color']::-webkit-color-swatch {
   pointer-events: none;
 }
 
-/* M3 Expressive Connected Button Group (outer pill, inner 6px, active morphs to full pill!) */
+/* M3 Expressive Connected Button Group */
 .fcp-segmented {
   display: inline-flex;
   align-items: center;
@@ -534,7 +532,7 @@ input[type='color']::-webkit-color-swatch {
   height: 26px;
   padding: 0 10px;
   border: none;
-  border-radius: var(--md-shape-xs);
+  border-radius: 10px;
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--font-ui);
@@ -544,11 +542,11 @@ input[type='color']::-webkit-color-swatch {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: background-color 0.2s var(--md-spring-effects),
-    color 0.2s var(--md-spring-effects),
-    border-radius 0.36s var(--md-spring-fast-spatial),
-    padding 0.34s var(--md-spring-fast-spatial),
-    transform 0.3s var(--md-spring-fast-spatial);
+  transition: background-color 0.18s var(--md-spring-effects),
+    color 0.18s var(--md-spring-effects),
+    border-radius 0.28s var(--md-spring-default-spatial),
+    padding 0.28s var(--md-spring-default-spatial),
+    transform 0.22s var(--md-spring-default-spatial);
 }
 
 .fcp-segmented button:first-child {
@@ -567,11 +565,10 @@ input[type='color']::-webkit-color-swatch {
 }
 
 .fcp-segmented button:active {
-  transform: scale(0.93);
-  border-radius: 8px;
+  transform: scale(0.95);
 }
 
-/* Signature M3 Expressive: Active segment morphs into full pill & expands slightly! */
+/* Active segment smoothly highlights as a full pill */
 .fcp-segmented button.active {
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
@@ -1077,7 +1074,7 @@ input[type='color']::-webkit-color-swatch {
 .fcp-inspector-tab.active {
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
-  border-radius: 11px;
+  border-radius: var(--md-shape-full);
 }
 
 .fcp-inspector-body {
@@ -1118,9 +1115,9 @@ input[type='color']::-webkit-color-swatch {
 
 .fcp-insp-row {
   display: grid;
-  grid-template-columns: 74px 1fr 44px 18px;
+  grid-template-columns: 72px 1fr 56px 18px;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin-bottom: 8px;
 }
 
@@ -1139,6 +1136,90 @@ input[type='color']::-webkit-color-swatch {
   font-size: 10px;
   color: var(--md-sys-color-on-surface);
   text-align: right;
+}
+
+/* Editable Numeric Box beside every slider */
+.fcp-num-input-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.fcp-num-input {
+  width: 56px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: right;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.fcp-num-input:hover {
+  border-color: var(--md-sys-color-outline);
+}
+
+.fcp-num-input:focus {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-surface-container);
+}
+
+/* Resizable Workspace Split Handles (Vertical & Horizontal) */
+.fcp-split-handle-v {
+  width: 8px;
+  margin: 0 -4px;
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 25;
+  flex-shrink: 0;
+}
+
+.fcp-split-handle-v::after {
+  content: '';
+  width: 3px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--md-sys-color-outline-variant);
+  transition: background-color 0.16s ease, height 0.2s var(--md-spring-default-spatial);
+}
+
+.fcp-split-handle-v:hover::after,
+.fcp-split-handle-v:active::after {
+  background: var(--md-sys-color-primary);
+  height: 54px;
+}
+
+.fcp-split-handle-h {
+  height: 8px;
+  margin: -4px 0;
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 25;
+  flex-shrink: 0;
+}
+
+.fcp-split-handle-h::after {
+  content: '';
+  width: 48px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--md-sys-color-outline-variant);
+  transition: background-color 0.16s ease, width 0.2s var(--md-spring-default-spatial);
+}
+
+.fcp-split-handle-h:hover::after,
+.fcp-split-handle-h:active::after {
+  background: var(--md-sys-color-primary);
+  width: 72px;
 }
 
 /* Signature Material 3 Expressive Thick Track Slider with Vertical Pill Handle! */
