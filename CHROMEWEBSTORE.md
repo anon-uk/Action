@@ -117,7 +117,8 @@ https://github.com/anon-uk/Action
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.0 | 2026-12-06 | High-res FCP Canvas audio waveforms (480 peaks + RMS + clipping highlights), interactive visual Help Guide with SVG diagrams, full 4-category Settings panel (⌘,), Google Drive OAuth 2.0 sign-in + direct MP4 upload, automatic local save, Ctrl/Cmd+Wheel timeline zoom, and visual studio polish. | Draft |
+| 1.1.1 | 2026-12-06 | Fixed button press border-radius snap (smooth pill press), added vertical resize handles for Browser/Viewer/Inspector panes, and added editable manual numeric inputs beside every slider in Inspector and Settings. | Draft |
+| 1.1.0 | 2026-12-06 | High-res FCP Canvas audio waveforms (480 peaks + RMS + clipping highlights), interactive visual Help Guide with SVG diagrams, full 4-category Settings panel (⌘,), Google Drive OAuth 2.0 sign-in + direct MP4 upload, automatic local save, Ctrl/Cmd+Wheel timeline zoom, and visual studio polish. | Published |
 | 1.0.0 | 2026-12-06 | Initial release: Final Cut Pro-style Magnetic Timeline editor, Material 3 Expressive UI, Color Wheels, Video Scopes, Retime, animated GIF/wide media support, MP4+AAC export, and optional Google Drive Cloud Sync. | Published |
 
 ---
