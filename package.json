@@ -1,7 +1,13 @@
 {
-  "name": "action",
+  "name": "action-video-editor",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Final Cut Pro-style Magnetic Timeline video editor with Google Material 3 Expressive UI, Google Drive sync, and Chrome Extension support.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anon-uk/Action.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
