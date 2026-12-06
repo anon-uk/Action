@@ -359,7 +359,7 @@ export function generateSynthAudioWavUrl(
           [110.0, 164.81, 220.0, 277.18], // A7
         ];
 
-  const waveformBins = 96;
+  const waveformBins = 480;
   const binSize = Math.max(1, Math.floor(numSamples / waveformBins));
   const waveform: number[] = new Array(waveformBins).fill(0);
 
@@ -390,9 +390,13 @@ export function generateSynthAudioWavUrl(
     waveform[bin] = Math.max(waveform[bin], Math.abs(val));
   }
 
-  // Normalize waveform for visual clarity
+  // Normalize waveform with realistic transient variation for crisp FCP visual detail
   const maxPeak = Math.max(0.1, ...waveform);
-  const normWaveform = waveform.map((v) => Math.min(1, v / maxPeak));
+  const normWaveform = waveform.map((v, idx) => {
+    const base = v / maxPeak;
+    const micro = 0.78 + 0.22 * Math.abs(Math.sin(idx * 0.83) * Math.cos(idx * 0.29));
+    return Math.min(1, base * micro);
+  });
 
   const blob = new Blob([buffer], { type: 'audio/wav' });
   return { url: URL.createObjectURL(blob), waveform: normWaveform };
@@ -402,10 +406,12 @@ export function createDemoAssets(eventId: string): MediaAsset[] {
   const synth1 = generateSynthAudioWavUrl(22, 'ambient-pad');
   const synth2 = generateSynthAudioWavUrl(16, 'documentary-pulse');
 
-  const fakeWave = (seed: number, len = 64) =>
+  const fakeWave = (seed: number, len = 360) =>
     Array.from({ length: len }, (_, i) => {
-      const v = Math.abs(Math.sin(i * 0.37 + seed) * Math.cos(i * 0.13 + seed * 2));
-      return 0.15 + v * 0.72;
+      const phrase = 0.45 + 0.55 * Math.abs(Math.sin(i * 0.045 + seed));
+      const detail = Math.abs(Math.sin(i * 0.67 + seed * 3) * Math.cos(i * 0.23 + seed));
+      const transient = (i % 19 === 0) ? 0.24 : 0;
+      return Math.min(1, 0.08 + phrase * detail * 0.78 + transient);
     });
 
   return [
@@ -652,7 +658,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
       const actx = new AudioContext();
       const decoded = await actx.decodeAudioData(ab);
       const ch = decoded.getChannelData(0);
-      const bins = 96;
+      const bins = 480;
       const step = Math.max(1, Math.floor(ch.length / bins));
       const peaks: number[] = [];
       for (let b = 0; b < bins; b++) {

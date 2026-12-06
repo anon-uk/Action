@@ -21,6 +21,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
+import { WaveformCanvas } from './WaveformCanvas';
 import { EFFECTS_CATALOG, TRANSITIONS_CATALOG } from '../utils/catalog';
 import { getProjectDuration } from '../engine/exporter';
 import { clamp, formatTimecode } from '../utils/timecode';
@@ -963,29 +964,29 @@ export const TimelinePane: React.FC = () => {
                         <div
                           style={{
                             position: 'relative',
-                            height: clip.kind === 'audio' ? '100%' : '34%',
-                            background: 'rgba(15, 58, 38, 0.88)',
-                            display: 'flex',
-                            alignItems: 'flex-end',
-                            gap: 1,
-                            padding: '1px 2px',
+                            height: clip.kind === 'audio' ? '100%' : '38%',
+                            background: 'rgba(13, 52, 34, 0.92)',
+                            overflow: 'hidden',
                           }}
                         >
-                          {asset.waveform
-                            .slice(0, Math.min(64, Math.max(8, Math.floor(width / 4))))
-                            .map((v, i) => (
-                              <div
-                                key={i}
-                                style={{
-                                  flex: 1,
-                                  height: `${Math.max(14, v * 90)}%`,
-                                  background: clip.audio.muted ? '#555' : '#58d68d',
-                                  opacity: 0.82,
-                                  borderRadius: 1,
-                                  pointerEvents: 'none',
-                                }}
-                              />
-                            ))}
+                          <WaveformCanvas
+                            peaks={asset.waveform}
+                            widthPx={width}
+                            heightPx={
+                              clip.kind === 'audio'
+                                ? Math.max(20, height - (isRetimed ? 33 : 20))
+                                : Math.max(14, Math.round((height - (isRetimed ? 33 : 20)) * 0.38))
+                            }
+                            volumeDb={clip.audio.volumeDb}
+                            fadeInSec={clip.audio.fadeIn}
+                            fadeOutSec={clip.audio.fadeOut}
+                            durationSec={clip.duration}
+                            sourceInSec={clip.sourceIn}
+                            sourceDurationSec={clip.sourceDuration}
+                            muted={clip.audio.muted}
+                            showClipping={state.settings.showWaveformClipping}
+                            isAudioOnly={clip.kind === 'audio'}
+                          />
 
                           {/* Fade In & Fade Out Curve Shading */}
                           {fadeInPx > 2 && (

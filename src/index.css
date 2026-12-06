@@ -328,6 +328,52 @@ input[type='color']::-webkit-color-swatch {
   gap: 6px;
 }
 
+.fcp-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--md-sys-color-outline-variant);
+  margin: 0 3px;
+}
+
+/* UI Density Presets controlled from Settings Panel */
+[data-density='compact'] .fcp-shell {
+  padding: 4px;
+  gap: 5px;
+}
+[data-density='compact'] .fcp-upper-workspace {
+  gap: 5px;
+}
+[data-density='compact'] .fcp-topbar {
+  height: 42px;
+  min-height: 42px;
+}
+[data-density='compact'] .fcp-pane-header {
+  height: 32px;
+  min-height: 32px;
+}
+
+[data-density='spacious'] .fcp-shell {
+  padding: 12px;
+  gap: 12px;
+}
+[data-density='spacious'] .fcp-upper-workspace {
+  gap: 12px;
+}
+[data-density='spacious'] .fcp-topbar {
+  height: 54px;
+  min-height: 54px;
+  padding: 0 16px;
+}
+[data-density='spacious'] .fcp-pane-header {
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px;
+}
+[data-density='spacious'] .fcp-insp-section {
+  padding: 15px;
+  margin-bottom: 12px;
+}
+
 .fcp-brand-pill {
   display: flex;
   align-items: center;

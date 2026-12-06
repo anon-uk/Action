@@ -234,6 +234,43 @@ export interface ExportSettings {
   quality: 'high' | 'medium';
 }
 
+export type ThemeSeed = 'indigo' | 'coral' | 'sage' | 'amber';
+export type UiDensity = 'compact' | 'comfortable' | 'spacious';
+
+export interface EditorSettings {
+  theme: ThemeSeed;
+  uiDensity: UiDensity;
+  showToolbarLabels: boolean;
+  defaultTransitionDuration: number; // seconds
+  defaultStillDuration: number; // seconds
+  autoSaveEnabled: boolean;
+  defaultFps: 24 | 30 | 60;
+  showWaveformClipping: boolean;
+  audioReferenceDb: 0 | -6 | -12;
+  defaultExportWidth: number;
+  defaultExportHeight: number;
+  defaultExportFormat: 'mp4' | 'webm';
+  defaultExportQuality: 'high' | 'medium';
+}
+
+export function createDefaultSettings(): EditorSettings {
+  return {
+    theme: 'indigo',
+    uiDensity: 'comfortable',
+    showToolbarLabels: true,
+    defaultTransitionDuration: 0.75,
+    defaultStillDuration: 5.0,
+    autoSaveEnabled: true,
+    defaultFps: 30,
+    showWaveformClipping: true,
+    audioReferenceDb: 0,
+    defaultExportWidth: 1280,
+    defaultExportHeight: 720,
+    defaultExportFormat: 'mp4',
+    defaultExportQuality: 'high',
+  };
+}
+
 export interface EditorState {
   library: FcpLibrary;
   assets: MediaAsset[];
@@ -274,6 +311,9 @@ export interface EditorState {
   // Clipboard (⌘C / ⌘V / ⇧⌘V Paste Attributes)
   clipboardClip: TimelineClip | null;
 
+  // Global Editor Settings
+  settings: EditorSettings;
+
   // UI Panels
   showLibrariesSidebar: boolean;
   showBrowser: boolean;
@@ -295,6 +335,7 @@ export interface EditorState {
   // Modals & background tasks
   showShareModal: boolean;
   showShortcutsModal: boolean;
+  showSettingsModal: boolean;
   exportProgress: number | null; // 0..1 or null
 
   // History

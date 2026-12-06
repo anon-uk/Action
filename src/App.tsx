@@ -6,7 +6,8 @@ import { ViewerPane } from './components/ViewerPane';
 import { InspectorPane } from './components/InspectorPane';
 import { TimelinePane } from './components/TimelinePane';
 import { ShareModal } from './components/ShareModal';
-import { ShortcutsModal } from './components/ShortcutsModal';
+import { HelpGuideModal } from './components/HelpGuideModal';
+import { SettingsModal } from './components/SettingsModal';
 import { getProjectDuration } from './engine/exporter';
 
 const EditorWorkspace: React.FC = () => {
@@ -131,6 +132,11 @@ const EditorWorkspace: React.FC = () => {
         if (key === '7') {
           e.preventDefault();
           dispatch({ type: 'TOGGLE_PANEL', panel: 'scopes' });
+          return;
+        }
+        if (key === ',') {
+          e.preventDefault();
+          dispatch({ type: 'SET_SETTINGS_MODAL', open: !state.showSettingsModal });
           return;
         }
         if (key === '=' || key === '+') {
@@ -352,6 +358,7 @@ const EditorWorkspace: React.FC = () => {
         case 'escape':
           dispatch({ type: 'SET_SHARE_MODAL', open: false });
           dispatch({ type: 'SET_SHORTCUTS_MODAL', open: false });
+          dispatch({ type: 'SET_SETTINGS_MODAL', open: false });
           break;
       }
     };
@@ -395,7 +402,8 @@ const EditorWorkspace: React.FC = () => {
 
       <TimelinePane />
       <ShareModal />
-      <ShortcutsModal />
+      <HelpGuideModal />
+      <SettingsModal />
 
       {/* Material 3 Expressive Floating Action Snackbar */}
       {toast && (

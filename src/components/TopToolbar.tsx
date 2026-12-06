@@ -1,39 +1,37 @@
 import React, { useRef, useState } from 'react';
 import {
+  BookOpen,
   Cloud,
   Download,
   Film,
-  HelpCircle,
   PanelLeft,
   PanelRight,
+  Redo2,
+  Settings,
   Share,
   Sliders,
   Sparkles,
   Type,
   Undo2,
-  Redo2,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { importLocalFile } from '../utils/demoMedia';
 import { DriveSyncModal } from './DriveSyncModal';
+import type { ThemeSeed } from '../types/editor';
 
-const M3_THEMES = [
+const M3_THEMES: { id: ThemeSeed; label: string; color: string }[] = [
   { id: 'indigo', label: 'Pixel Indigo', color: '#8ab4f8' },
   { id: 'coral', label: 'Studio Coral', color: '#ffb2be' },
   { id: 'sage', label: 'Botanical Sage', color: '#82dbb0' },
   { id: 'amber', label: 'Golden Amber', color: '#f6c46c' },
-] as const;
+];
 
 export const TopToolbar: React.FC = () => {
   const { state, dispatch, activeProject } = useEditor();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [theme, setTheme] = useState<string>('indigo');
   const [driveOpen, setDriveOpen] = useState(false);
 
-  const handleThemeChange = (id: string) => {
-    setTheme(id);
-    document.documentElement.setAttribute('data-theme', id);
-  };
+  const showLabels = state.settings.showToolbarLabels;
 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -54,7 +52,7 @@ export const TopToolbar: React.FC = () => {
 
   return (
     <header className="fcp-topbar">
-      {/* Left: Workspace & Media Import */}
+      {/* Left: Brand, Browser Modes, Import & Undo/Redo */}
       <div className="fcp-topbar-group">
         <div className="fcp-brand-pill" title="Action — Final Cut Pro-style Magnetic Timeline Editor">
           <span className="fcp-brand-dot" />
@@ -64,46 +62,49 @@ export const TopToolbar: React.FC = () => {
         <button
           id="btn-toggle-libraries"
           className={`fcp-icon-btn ${state.showLibrariesSidebar ? 'active' : ''}`}
-          title="Show/Hide Libraries Sidebar (⌘`)"
+          title="Show/Hide Libraries Sidebar"
           onClick={() => dispatch({ type: 'TOGGLE_PANEL', panel: 'libraries' })}
         >
           <PanelLeft size={14} />
         </button>
 
-        <button
-          id="btn-browser-media"
-          className={`fcp-icon-btn ${state.browserMode === 'libraries' ? 'active' : ''}`}
-          title="Libraries & Media Browser"
-          onClick={() => {
-            if (!state.showBrowser) dispatch({ type: 'TOGGLE_PANEL', panel: 'browser' });
-            dispatch({ type: 'SET_BROWSER_MODE', mode: 'libraries' });
-          }}
-        >
-          <Film size={14} />
-        </button>
+        <div className="fcp-segmented" title="Browser Source">
+          <button
+            id="btn-browser-media"
+            className={state.browserMode === 'libraries' ? 'active' : ''}
+            title="Libraries & Media Browser"
+            onClick={() => {
+              if (!state.showBrowser) dispatch({ type: 'TOGGLE_PANEL', panel: 'browser' });
+              dispatch({ type: 'SET_BROWSER_MODE', mode: 'libraries' });
+            }}
+          >
+            <Film size={12} />
+            {showLabels && <span>Media</span>}
+          </button>
+          <button
+            id="btn-browser-titles"
+            className={state.browserMode === 'titles' ? 'active' : ''}
+            title="Titles & Generators Browser"
+            onClick={() => {
+              if (!state.showBrowser) dispatch({ type: 'TOGGLE_PANEL', panel: 'browser' });
+              dispatch({ type: 'SET_BROWSER_MODE', mode: 'titles' });
+            }}
+          >
+            <Type size={12} />
+            {showLabels && <span>Titles</span>}
+          </button>
+        </div>
 
-        <button
-          id="btn-browser-titles"
-          className={`fcp-icon-btn ${state.browserMode === 'titles' ? 'active' : ''}`}
-          title="Titles and Generators Sidebar (⌥⌘1)"
-          onClick={() => {
-            if (!state.showBrowser) dispatch({ type: 'TOGGLE_PANEL', panel: 'browser' });
-            dispatch({ type: 'SET_BROWSER_MODE', mode: 'titles' });
-          }}
-        >
-          <Type size={14} />
-        </button>
-
-        <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.08)', margin: '0 2px' }} />
+        <div className="fcp-toolbar-divider" />
 
         <button
           id="btn-import-media"
           className="fcp-icon-btn"
-          title="Import Media (⌘I) — MP4, WebM, MOV, MP3, WAV, PNG, JPG"
+          title="Import Media (⌘I) — Video, GIF, Audio, Image"
           onClick={() => fileInputRef.current?.click()}
         >
           <Download size={13} />
-          <span>Import</span>
+          {showLabels && <span>Import</span>}
         </button>
         <input
           ref={fileInputRef}
@@ -137,17 +138,17 @@ export const TopToolbar: React.FC = () => {
         </button>
       </div>
 
-      {/* Center: Background Tasks Ring + Active Project Spec */}
+      {/* Center: Background Tasks Status & Active Project Pill */}
       <div className="fcp-topbar-group">
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 9,
+            gap: 10,
             background: 'var(--md-sys-color-surface-container-low)',
             border: '1px solid var(--md-sys-color-outline-variant)',
             borderRadius: 999,
-            padding: '4px 14px',
+            padding: '4px 15px',
             height: 30,
           }}
         >
@@ -165,10 +166,17 @@ export const TopToolbar: React.FC = () => {
                 display: 'inline-block',
                 boxShadow: '0 0 8px rgba(109, 213, 140, 0.5)',
               }}
-              title="Background Tasks: Idle (100%)"
+              title="Background Tasks: Idle (Auto-Save Active)"
             />
           )}
-          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, color: 'var(--md-sys-color-on-surface)', fontSize: 12 }}>
+          <span
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontWeight: 700,
+              color: 'var(--md-sys-color-on-surface)',
+              fontSize: 12,
+            }}
+          >
             {activeProject.name}
           </span>
           <span style={{ color: 'var(--md-sys-color-on-surface-variant)', fontSize: 10, fontFamily: 'var(--font-mono)' }}>
@@ -177,24 +185,25 @@ export const TopToolbar: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Dynamic Material You Theme Switcher, Panel Toggles, Shortcuts, Share */}
+      {/* Right: Dynamic Theme, Panel Toggles, Help Guide, Settings, Drive, Share */}
       <div className="fcp-topbar-group">
         <div className="m3-theme-picker" title="Material You Dynamic Color Theme">
           {M3_THEMES.map((t) => (
             <button
               key={t.id}
               id={`btn-theme-${t.id}`}
-              className={`m3-theme-swatch ${theme === t.id ? 'active' : ''}`}
+              className={`m3-theme-swatch ${state.settings.theme === t.id ? 'active' : ''}`}
               style={{ background: t.color }}
               title={t.label}
-              onClick={() => handleThemeChange(t.id)}
+              onClick={() => dispatch({ type: 'UPDATE_SETTINGS', patch: { theme: t.id } })}
             />
           ))}
         </div>
+
         <button
           id="btn-toggle-browser"
           className={`fcp-icon-btn ${state.showBrowser ? 'active' : ''}`}
-          title="Show/Hide Browser (⌃⌘1)"
+          title="Show/Hide Browser"
           onClick={() => dispatch({ type: 'TOGGLE_PANEL', panel: 'browser' })}
         >
           <Film size={13} />
@@ -217,15 +226,26 @@ export const TopToolbar: React.FC = () => {
           <PanelRight size={13} />
         </button>
 
-        <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.08)', margin: '0 2px' }} />
+        <div className="fcp-toolbar-divider" />
 
         <button
           id="btn-shortcuts"
           className="fcp-icon-btn"
-          title="Final Cut Pro Keyboard Shortcuts (?)"
+          title="Help Guide & Visual Reference (?)"
           onClick={() => dispatch({ type: 'SET_SHORTCUTS_MODAL', open: true })}
         >
-          <HelpCircle size={14} />
+          <BookOpen size={13} />
+          {showLabels && <span>Help</span>}
+        </button>
+
+        <button
+          id="btn-settings"
+          className="fcp-icon-btn"
+          title="Action Settings (⌘,)"
+          onClick={() => dispatch({ type: 'SET_SETTINGS_MODAL', open: true })}
+        >
+          <Settings size={13} />
+          {showLabels && <span>Settings</span>}
         </button>
 
         <button
@@ -235,7 +255,7 @@ export const TopToolbar: React.FC = () => {
           onClick={() => setDriveOpen(true)}
         >
           <Cloud size={14} color="var(--md-sys-color-primary)" />
-          <span>Drive</span>
+          {showLabels && <span>Drive</span>}
         </button>
 
         <button

@@ -7,6 +7,7 @@ import type {
   ClipColorGrade,
   ClipCrop,
   ClipTransform,
+  EditorSettings,
   EditorState,
   EffectType,
   FcpProject,
@@ -27,6 +28,7 @@ import {
   createDefaultAudioSettings,
   createDefaultColorGrade,
   createDefaultCrop,
+  createDefaultSettings,
   createDefaultTransform,
 } from '../types/editor';
 import { createDemoAssets } from '../utils/demoMedia';
@@ -267,6 +269,7 @@ function createInitialState(): EditorState {
 
     timelineRange: null,
     clipboardClip: null,
+    settings: createDefaultSettings(),
 
     showLibrariesSidebar: true,
     showBrowser: true,
@@ -287,6 +290,7 @@ function createInitialState(): EditorState {
 
     showShareModal: false,
     showShortcutsModal: false,
+    showSettingsModal: false,
     exportProgress: null,
 
     past: [],
@@ -296,6 +300,9 @@ function createInitialState(): EditorState {
 
 export type EditorAction =
   | { type: 'PUSH_HISTORY' }
+  | { type: 'UPDATE_SETTINGS'; patch: Partial<EditorSettings> }
+  | { type: 'SET_SETTINGS_MODAL'; open: boolean }
+  | { type: 'RESET_DEMO_PROJECT' }
   | { type: 'SET_PLAYHEAD'; time: number }
   | { type: 'SET_PLAYING'; isPlaying: boolean; rate?: number }
   | { type: 'SHUTTLE'; direction: 'j' | 'k' | 'l' }
@@ -1742,6 +1749,28 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
     }
 
+    case 'UPDATE_SETTINGS':
+      return {
+        ...state,
+        settings: { ...state.settings, ...action.patch },
+      };
+
+    case 'SET_SETTINGS_MODAL':
+      return { ...state, showSettingsModal: action.open };
+
+    case 'RESET_DEMO_PROJECT': {
+      try {
+        localStorage.removeItem(AUTOSAVE_KEY);
+      } catch {
+        // ignore
+      }
+      const fresh = createInitialState();
+      return {
+        ...fresh,
+        settings: state.settings,
+      };
+    }
+
     default:
       return state;
   }
@@ -1758,10 +1787,21 @@ interface EditorContextValue {
 const EditorContext = createContext<EditorContextValue | null>(null);
 
 const AUTOSAVE_KEY = 'action_autosave_projects_v1';
+const SETTINGS_KEY = 'action_editor_settings_v1';
 
 export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => {
     const base = createInitialState();
+    let settings = base.settings;
+    try {
+      const sRaw = localStorage.getItem(SETTINGS_KEY);
+      if (sRaw) {
+        settings = { ...settings, ...(JSON.parse(sRaw) as Partial<EditorSettings>) };
+      }
+    } catch {
+      // ignore
+    }
+
     try {
       const raw = localStorage.getItem(AUTOSAVE_KEY);
       if (raw) {
@@ -1779,6 +1819,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           );
           return {
             ...base,
+            settings,
             projects: normalized,
             activeProjectId:
               saved.activeProjectId && normalized.some((p) => p.id === saved.activeProjectId)
@@ -1790,11 +1831,23 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore corrupted autosave
     }
-    return base;
+    return { ...base, settings };
   });
 
-  // Debounced auto-save whenever projects change
+  // Sync Material You theme & UI density attributes to <html> and persist settings
   useEffect(() => {
+    document.documentElement.setAttribute('data-theme', state.settings.theme);
+    document.documentElement.setAttribute('data-density', state.settings.uiDensity);
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    } catch {
+      // ignore
+    }
+  }, [state.settings]);
+
+  // Debounced auto-save whenever projects change (if autoSaveEnabled)
+  useEffect(() => {
+    if (!state.settings.autoSaveEnabled) return;
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(
@@ -1806,7 +1859,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [state.projects, state.activeProjectId]);
+  }, [state.projects, state.activeProjectId, state.settings.autoSaveEnabled]);
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) || state.projects[0],
