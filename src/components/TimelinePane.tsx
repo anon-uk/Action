@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowRightToLine,
   Bookmark,
+  ChevronDown,
   Columns2,
   CornerRightUp,
   Gauge,
@@ -44,7 +45,10 @@ export const TimelinePane: React.FC = () => {
   const [draggingPrimaryId, setDraggingPrimaryId] = useState<string | null>(null);
   const [magneticInsertTime, setMagneticInsertTime] = useState<number | null>(null);
   const [retimeMenuOpen, setRetimeMenuOpen] = useState(false);
+  const [toolMenuOpen, setToolMenuOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; clip: TimelineClip } | null>(null);
+
+  const activeToolDef = TOOLS.find((t) => t.id === state.activeTool) || TOOLS[0];
 
   const pxPerSec = state.timelineZoom;
   const clipH = state.clipHeight;
@@ -449,20 +453,64 @@ export const TimelinePane: React.FC = () => {
             </button>
           </div>
 
-          <div className="fcp-segmented" title="FCP Timeline Tools (A, T, P, R, B, Z, H)">
-            {TOOLS.map((tool) => (
-              <button
-                key={tool.id}
-                id={`btn-tool-${tool.id}`}
-                className={state.activeTool === tool.id ? 'active' : ''}
-                title={`${tool.label} Tool (${tool.key})`}
-                onClick={() => dispatch({ type: 'SET_TOOL', tool: tool.id })}
+          {/* Authentic FCP Single Tool Picker Dropdown */}
+          <div style={{ position: 'relative' }}>
+            <button
+              id="btn-tool-picker"
+              className="fcp-icon-btn active"
+              style={{ height: 28, padding: '0 10px', gap: 5 }}
+              title="Timeline Tool Picker (A, T, P, R, B, Z, H)"
+              onClick={() => {
+                setToolMenuOpen((v) => !v);
+                setRetimeMenuOpen(false);
+              }}
+            >
+              {activeToolDef.icon}
+              <span>{activeToolDef.label}</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, opacity: 0.7 }}>
+                {activeToolDef.key}
+              </span>
+              <ChevronDown size={11} style={{ opacity: 0.7 }} />
+            </button>
+            {toolMenuOpen && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 34,
+                  left: 0,
+                  width: 184,
+                  background: 'var(--md-sys-color-surface-container-high)',
+                  border: '1px solid var(--md-sys-color-outline-variant)',
+                  borderRadius: 14,
+                  padding: 5,
+                  boxShadow: '0 14px 36px rgba(0,0,0,0.65)',
+                  zIndex: 60,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  animation: 'm3-dialog-enter 0.18s var(--md-spring-default-spatial) both',
+                }}
               >
-                {tool.icon}
-                <span>{tool.key}</span>
-              </button>
-            ))}
+                {TOOLS.map((tool) => (
+                  <button
+                    key={tool.id}
+                    id={`btn-tool-${tool.id}`}
+                    className={`fcp-tree-item ${state.activeTool === tool.id ? 'active' : ''}`}
+                    onClick={() => {
+                      dispatch({ type: 'SET_TOOL', tool: tool.id });
+                      setToolMenuOpen(false);
+                    }}
+                  >
+                    {tool.icon}
+                    <span style={{ flex: 1 }}>{tool.label}</span>
+                    <span className="fcp-kbd">{tool.key}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+
+          <div className="fcp-toolbar-divider" />
 
           <button
             className="fcp-icon-btn"

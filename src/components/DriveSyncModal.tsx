@@ -4,11 +4,14 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
+  Download,
   FolderOpen,
   HardDrive,
   LogIn,
   LogOut,
   RefreshCw,
+  Settings2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
@@ -19,7 +22,6 @@ import {
   getLocalSnapshots,
   getSavedClientId,
   getSavedDriveToken,
-  isRunningInChromeExtension,
   listDriveMediaFiles,
   listDriveProjects,
   loadProjectFromDrive,
@@ -43,6 +45,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
   const { state, dispatch, activeProject } = useEditor();
   const [clientId, setClientId] = useState<string>(() => getSavedClientId());
   const [token, setToken] = useState<string>(() => getSavedDriveToken());
+  const [showOAuthConfig, setShowOAuthConfig] = useState(false);
   const [userInfo, setUserInfo] = useState<DriveUserInfo | null>(null);
   const [connected, setConnected] = useState<boolean>(false);
   const [driveProjects, setDriveProjects] = useState<DriveProjectFile[]>([]);
@@ -51,8 +54,6 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const isExt = isRunningInChromeExtension();
 
   const refreshDrive = async (activeToken: string) => {
     setBusy(true);
@@ -72,7 +73,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
     } catch (e) {
       setConnected(false);
       setUserInfo(null);
-      setError(e instanceof Error ? e.message : 'Failed to connect to Google Drive');
+      setError(e instanceof Error ? e.message : 'Unable to connect to Google Drive');
     } finally {
       setBusy(false);
     }
@@ -82,6 +83,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
     if (open) {
       setLocalSnapshots(getLocalSnapshots());
       setError(null);
+      setStatus(null);
       const saved = getSavedDriveToken();
       if (saved && !connected) {
         setToken(saved);
@@ -111,7 +113,11 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
       await refreshDrive(newToken);
     } catch (e) {
       setBusy(false);
-      setError(e instanceof Error ? e.message : 'Google Drive sign-in failed');
+      const msg = e instanceof Error ? e.message : 'Google Drive sign-in failed';
+      if (msg.toLowerCase().includes('client id')) {
+        setShowOAuthConfig(true);
+      }
+      setError(msg);
     }
   };
 
@@ -135,7 +141,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
       setStatus(
         isUpdate
           ? `Updated "${saved.name}" in Google Drive`
-          : `Saved "${saved.name}" to Google Drive / Action Video Projects`
+          : `Saved "${saved.name}" to Action Video Projects`
       );
       await refreshDrive(token);
     } catch (e) {
@@ -152,10 +158,9 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
     try {
       const snap = await loadProjectFromDrive(token, fileId);
       dispatch({ type: 'LOAD_PROJECT_SNAPSHOT', project: snap.project });
-      setStatus(`Loaded "${snap.project.name}" from Google Drive`);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load from Drive');
+      setError(e instanceof Error ? e.message : 'Failed to load project');
     } finally {
       setBusy(false);
     }
@@ -169,9 +174,9 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
       const localFile = await downloadDriveMediaAsFile(token, file);
       const asset = await importLocalFile(localFile, state.activeEventId);
       dispatch({ type: 'ADD_ASSETS', assets: [asset] });
-      setStatus(`Imported "${file.name}" from Google Drive into Browser`);
+      setStatus(`Imported "${file.name}" into Browser`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to import media from Drive');
+      setError(e instanceof Error ? e.message : 'Failed to import media');
     } finally {
       setBusy(false);
     }
@@ -180,7 +185,7 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
   const handleSaveLocalSnapshot = () => {
     const updated = saveLocalSnapshot(buildSnapshot());
     setLocalSnapshots(updated);
-    setStatus(`Saved snapshot of "${activeProject.name}" locally`);
+    setStatus(`Saved snapshot of "${activeProject.name}"`);
   };
 
   const handleDownloadProjectFile = () => {
@@ -195,164 +200,154 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
 
   return (
     <div className="fcp-modal-backdrop" onClick={onClose}>
-      <div className="fcp-modal" style={{ width: 600 }} onClick={(e) => e.stopPropagation()}>
+      <div className="fcp-modal" style={{ width: 540 }} onClick={(e) => e.stopPropagation()}>
         <div className="fcp-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Cloud size={18} color="var(--md-sys-color-primary)" />
-            <span>Google Drive Cloud Sync</span>
+            <Cloud size={17} color="var(--md-sys-color-primary)" />
+            <span>Cloud & Project Sync</span>
           </div>
-          <button className="fcp-icon-btn" onClick={onClose}>
+          <button className="fcp-icon-btn" aria-label="Close" onClick={onClose}>
             <X size={15} />
           </button>
         </div>
 
-        <div className="fcp-modal-body">
-          {/* Google Drive Account Card */}
-          <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
-            <div className="fcp-insp-section-header">
-              <span>Google Drive Account</span>
-              {connected && userInfo ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#6dd58c', fontSize: 11 }}>
-                    <CheckCircle2 size={13} /> {userInfo.displayName}
-                    {userInfo.emailAddress ? ` (${userInfo.emailAddress})` : ''}
-                  </span>
-                  <button className="fcp-icon-btn" style={{ height: 24, fontSize: 10 }} onClick={handleSignOut}>
-                    <LogOut size={11} /> Sign Out
+        <div className="fcp-modal-body" style={{ gap: 14 }}>
+          {/* Clean Google Drive Card — zero cluttered text boxes by default */}
+          <div className="fcp-insp-section" style={{ marginBottom: 0, padding: 16 }}>
+            {!connected ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 3 }}>Google Drive</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--fcp-text-secondary)', lineHeight: 1.45 }}>
+                    Save projects to your Drive and import cloud media directly into your timeline.
+                  </div>
+                </div>
+                <button
+                  className="fcp-icon-btn primary"
+                  style={{ height: 34, flexShrink: 0 }}
+                  disabled={busy}
+                  onClick={handleGoogleSignIn}
+                >
+                  <LogIn size={13} />
+                  <span>{busy ? 'Connecting...' : 'Sign in with Google'}</span>
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <CheckCircle2 size={15} color="#6dd58c" />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 12.5 }}>{userInfo?.displayName || 'Google Drive'}</div>
+                      {userInfo?.emailAddress && (
+                        <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>{userInfo.emailAddress}</div>
+                      )}
+                    </div>
+                  </div>
+                  <button className="fcp-icon-btn" style={{ height: 26, fontSize: 11 }} onClick={handleSignOut}>
+                    <LogOut size={12} /> Sign Out
                   </button>
                 </div>
-              ) : (
-                <span style={{ fontSize: 10, color: 'var(--fcp-text-muted)' }}>
-                  {isExt ? 'Chrome Extension Mode' : 'Web OAuth 2.0'}
-                </span>
-              )}
-            </div>
 
-            {!connected ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="fcp-icon-btn primary" disabled={busy} onClick={handleSaveToDrive}>
+                    <CloudUpload size={13} />{' '}
+                    {getLinkedDriveFileId(activeProject.id) ? 'Update in Drive' : 'Save Project to Drive'}
+                  </button>
+                  <button className="fcp-icon-btn" disabled={busy} onClick={() => refreshDrive(token)}>
+                    <RefreshCw size={12} /> Refresh
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, paddingTop: 4 }}>
+                  <div>
+                    <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--fcp-text-muted)', marginBottom: 6 }}>
+                      DRIVE PROJECTS ({driveProjects.length})
+                    </div>
+                    <div style={{ maxHeight: 130, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      {driveProjects.length === 0 ? (
+                        <span style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>No saved projects yet.</span>
+                      ) : (
+                        driveProjects.map((f) => (
+                          <button key={f.id} className="fcp-tree-item" onClick={() => handleLoadFromDrive(f.id)}>
+                            <FolderOpen size={12} color="var(--md-sys-color-primary)" />
+                            <span>{f.name}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--fcp-text-muted)', marginBottom: 6 }}>
+                      DRIVE MEDIA ({driveMedia.length})
+                    </div>
+                    <div style={{ maxHeight: 130, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      {driveMedia.length === 0 ? (
+                        <span style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>No media files found.</span>
+                      ) : (
+                        driveMedia.map((f) => (
+                          <button key={f.id} className="fcp-tree-item" onClick={() => handleImportDriveMedia(f)}>
+                            <CloudDownload size={12} color="#6dd58c" />
+                            <span>{f.name}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Hidden-by-default OAuth config (only shown when developer clicks Configure) */}
+            {showOAuthConfig && !connected && (
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--md-sys-color-outline-variant)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)' }}>
+                  Self-hosted OAuth Configuration (saved locally):
+                </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     className="fcp-input"
-                    style={{ flex: 1, height: 32 }}
-                    placeholder="Google OAuth 2.0 Client ID (xxxxx.apps.googleusercontent.com)"
+                    style={{ flex: 1, height: 28 }}
+                    placeholder="Google Cloud OAuth Client ID..."
                     value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
+                    onChange={(e) => {
+                      setClientId(e.target.value);
+                      setSavedClientId(e.target.value);
+                    }}
                   />
-                  <button
-                    className="fcp-icon-btn primary"
-                    style={{ height: 32 }}
-                    disabled={busy}
-                    onClick={handleGoogleSignIn}
-                  >
-                    <LogIn size={13} /> Sign in with Google
+                  <button className="fcp-icon-btn active" style={{ height: 28 }} onClick={handleGoogleSignIn}>
+                    Continue
                   </button>
                 </div>
-
-                <details style={{ fontSize: 10.5, color: 'var(--fcp-text-secondary)' }}>
-                  <summary style={{ cursor: 'pointer', padding: '2px 0' }}>
-                    Advanced: Connect with a direct OAuth Access Token
-                  </summary>
-                  <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                    <input
-                      className="fcp-input"
-                      style={{ flex: 1, height: 28 }}
-                      type="password"
-                      placeholder="Paste temporary Google OAuth 2.0 Access Token (drive.file)..."
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                    />
-                    <button
-                      className="fcp-icon-btn active"
-                      style={{ height: 28 }}
-                      disabled={!token || busy}
-                      onClick={() => refreshDrive(token)}
-                    >
-                      Connect
-                    </button>
-                  </div>
-                </details>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                <button className="fcp-icon-btn primary" disabled={busy} onClick={handleSaveToDrive}>
-                  <CloudUpload size={13} />{' '}
-                  {getLinkedDriveFileId(activeProject.id) ? 'Update Project in Drive' : 'Save Project to Drive'}
-                </button>
-                <button className="fcp-icon-btn" disabled={busy} onClick={() => refreshDrive(token)}>
-                  <RefreshCw size={12} /> Refresh Drive Files
-                </button>
               </div>
             )}
           </div>
 
-          {/* Cloud Projects & Media Lists when Connected */}
-          {connected && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
-                <div className="fcp-insp-section-header">
-                  <span>Drive Projects ({driveProjects.length})</span>
-                </div>
-                <div style={{ maxHeight: 148, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {driveProjects.length === 0 ? (
-                    <span style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>
-                      No .actionproj.json files yet.
-                    </span>
-                  ) : (
-                    driveProjects.map((f) => (
-                      <button
-                        key={f.id}
-                        className="fcp-tree-item"
-                        onClick={() => handleLoadFromDrive(f.id)}
-                      >
-                        <FolderOpen size={12} color="var(--md-sys-color-primary)" />
-                        <span>{f.name}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
-                <div className="fcp-insp-section-header">
-                  <span>Import Drive Media ({driveMedia.length})</span>
-                </div>
-                <div style={{ maxHeight: 148, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {driveMedia.length === 0 ? (
-                    <span style={{ color: 'var(--fcp-text-muted)', fontSize: 11 }}>
-                      No video/audio/image files found.
-                    </span>
-                  ) : (
-                    driveMedia.map((f) => (
-                      <button
-                        key={f.id}
-                        className="fcp-tree-item"
-                        onClick={() => handleImportDriveMedia(f)}
-                      >
-                        <CloudDownload size={12} color="#6dd58c" />
-                        <span>{f.name}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Instant Offline / Local Project Snapshots */}
-          <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
-            <div className="fcp-insp-section-header">
+          {/* Local Project Snapshots & Portable File */}
+          <div className="fcp-insp-section" style={{ marginBottom: 0, padding: 14 }}>
+            <div className="fcp-insp-section-header" style={{ marginBottom: 10 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <HardDrive size={13} /> Instant Snapshots & Portable Project
+                <HardDrive size={13} /> Local Backups
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button className="fcp-icon-btn active" onClick={handleSaveLocalSnapshot}>
+                <button className="fcp-icon-btn active" style={{ height: 26 }} onClick={handleSaveLocalSnapshot}>
                   Save Snapshot
                 </button>
-                <button className="fcp-icon-btn" onClick={handleDownloadProjectFile}>
-                  Export
+                <button className="fcp-icon-btn" style={{ height: 26 }} onClick={handleDownloadProjectFile}>
+                  <Download size={12} /> Export File
                 </button>
-                <label className="fcp-icon-btn" style={{ cursor: 'pointer' }}>
-                  Import
+                <label className="fcp-icon-btn" style={{ height: 26, cursor: 'pointer' }}>
+                  <Upload size={12} /> Open File
                   <input
                     type="file"
                     accept=".json,.actionproj.json"
@@ -364,11 +359,10 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
                         const parsed = JSON.parse(await file.text()) as ActionProjectSnapshot;
                         if (parsed?.project?.clips) {
                           dispatch({ type: 'LOAD_PROJECT_SNAPSHOT', project: parsed.project });
-                          setStatus(`Imported "${parsed.project.name}"`);
                           onClose();
                         }
                       } catch {
-                        setError('Invalid .actionproj.json file');
+                        setError('Invalid project file');
                       }
                       e.target.value = '';
                     }}
@@ -376,19 +370,19 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
                 </label>
               </div>
             </div>
+
             {localSnapshots.length === 0 ? (
               <div style={{ fontSize: 11, color: 'var(--fcp-text-muted)' }}>
-                Save a snapshot here to restore your Magnetic Timeline instantly across sessions.
+                Your timeline auto-saves in this browser. Save named snapshots or export a portable project file anytime.
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 110, overflowY: 'auto' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 110, overflowY: 'auto' }}>
                 {localSnapshots.map((s) => (
                   <button
                     key={s.project.id + s.savedAt}
                     className="fcp-tree-item"
                     onClick={() => {
                       dispatch({ type: 'LOAD_PROJECT_SNAPSHOT', project: s.project });
-                      setStatus(`Restored "${s.project.name}"`);
                       onClose();
                     }}
                   >
@@ -412,6 +406,15 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
         </div>
 
         <div className="fcp-modal-footer">
+          {!connected && (
+            <button
+              className="fcp-icon-btn"
+              style={{ marginRight: 'auto', fontSize: 11, color: 'var(--fcp-text-muted)' }}
+              onClick={() => setShowOAuthConfig((v) => !v)}
+            >
+              <Settings2 size={12} /> {showOAuthConfig ? 'Hide OAuth Setup' : 'OAuth Setup'}
+            </button>
+          )}
           <button className="fcp-icon-btn primary" onClick={onClose}>
             Done
           </button>
