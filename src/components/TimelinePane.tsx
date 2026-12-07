@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { WaveformCanvas } from './WaveformCanvas';
+import { ProSlider } from './ProSlider';
 import { EFFECTS_CATALOG, TRANSITIONS_CATALOG } from '../utils/catalog';
 import { getProjectDuration } from '../engine/exporter';
 import { clamp, formatTimecode } from '../utils/timecode';
@@ -641,15 +642,14 @@ export const TimelinePane: React.FC = () => {
             >
               <ZoomOut size={12} />
             </button>
-            <input
-              type="range"
-              className="fcp-range"
-              style={{ width: 68 }}
+            <ProSlider
+              style={{ width: 82 }}
               min={14}
               max={220}
+              defaultValue={52}
               value={state.timelineZoom}
-              onChange={(e) => dispatch({ type: 'SET_ZOOM', zoom: parseFloat(e.target.value) })}
-              title="Timeline Zoom"
+              onChange={(zoom) => dispatch({ type: 'SET_ZOOM', zoom })}
+              title="Timeline Zoom (Double-click to reset)"
             />
             <button
               className="fcp-icon-btn"

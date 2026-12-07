@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { NumericInput } from './NumericInput';
+import { ProSlider } from './ProSlider';
 import {
   createDefaultAudioSettings,
   createDefaultColorGrade,
@@ -75,15 +76,14 @@ const ColorWheel: React.FC<ColorWheelProps> = ({ label, value, onChange }) => {
         />
       </div>
       <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--fcp-text-secondary)' }}>{label}</span>
-      <input
-        type="range"
-        className="fcp-range"
+      <ProSlider
         min={-1}
         max={1}
         step={0.02}
+        defaultValue={0}
         value={value.luma}
-        onChange={(e) => onChange({ ...value, luma: parseFloat(e.target.value) })}
-        title={`${label} Luma`}
+        onChange={(luma) => onChange({ ...value, luma })}
+        title={`${label} Luma (Double-click to reset)`}
       />
     </div>
   );
@@ -152,18 +152,17 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
             </div>
             <div className="fcp-insp-row">
               <span className="fcp-insp-label">Duration</span>
-              <input
-                type="range"
-                className="fcp-range"
+              <ProSlider
                 min={0.15}
                 max={2.5}
                 step={0.05}
+                defaultValue={0.75}
                 value={selectedTransition.duration}
-                onChange={(e) =>
+                onChange={(duration) =>
                   dispatch({
                     type: 'UPDATE_TRANSITION',
                     transitionId: selectedTransition.id,
-                    duration: parseFloat(e.target.value),
+                    duration,
                   })
                 }
               />
@@ -279,17 +278,16 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                     </div>
                     <div className="fcp-insp-row">
                       <span className="fcp-insp-label">Opacity</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
+                      <ProSlider
                         min={0}
                         max={100}
+                        defaultValue={100}
                         value={selectedClip.transform.opacity}
-                        onChange={(e) =>
+                        onChange={(opacity) =>
                           dispatch({
                             type: 'UPDATE_CLIP_TRANSFORM',
                             clipId: selectedClip.id,
-                            patch: { opacity: parseFloat(e.target.value) },
+                            patch: { opacity },
                           })
                         }
                       />
@@ -347,17 +345,16 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                     <div className="fcp-insp-row">
                       <span className="fcp-insp-label">Position X</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
+                      <ProSlider
                         min={-960}
                         max={960}
+                        defaultValue={0}
                         value={selectedClip.transform.x}
-                        onChange={(e) =>
+                        onChange={(x) =>
                           dispatch({
                             type: 'UPDATE_CLIP_TRANSFORM',
                             clipId: selectedClip.id,
-                            patch: { x: parseFloat(e.target.value) },
+                            patch: { x },
                           })
                         }
                       />
@@ -394,17 +391,16 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                     <div className="fcp-insp-row">
                       <span className="fcp-insp-label">Position Y</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
+                      <ProSlider
                         min={-540}
                         max={540}
+                        defaultValue={0}
                         value={selectedClip.transform.y}
-                        onChange={(e) =>
+                        onChange={(y) =>
                           dispatch({
                             type: 'UPDATE_CLIP_TRANSFORM',
                             clipId: selectedClip.id,
-                            patch: { y: parseFloat(e.target.value) },
+                            patch: { y },
                           })
                         }
                       />
@@ -441,20 +437,18 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                     <div className="fcp-insp-row">
                       <span className="fcp-insp-label">Scale (All)</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
+                      <ProSlider
                         min={10}
                         max={300}
+                        defaultValue={100}
                         value={selectedClip.transform.scaleX}
-                        onChange={(e) => {
-                          const v = parseFloat(e.target.value);
+                        onChange={(v) =>
                           dispatch({
                             type: 'UPDATE_CLIP_TRANSFORM',
                             clipId: selectedClip.id,
                             patch: { scaleX: v, scaleY: v },
-                          });
-                        }}
+                          })
+                        }
                       />
                       <NumericInput
                         value={selectedClip.transform.scaleX}
@@ -489,17 +483,16 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                     <div className="fcp-insp-row">
                       <span className="fcp-insp-label">Rotation</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
+                      <ProSlider
                         min={-180}
                         max={180}
+                        defaultValue={0}
                         value={selectedClip.transform.rotation}
-                        onChange={(e) =>
+                        onChange={(rotation) =>
                           dispatch({
                             type: 'UPDATE_CLIP_TRANSFORM',
                             clipId: selectedClip.id,
-                            patch: { rotation: parseFloat(e.target.value) },
+                            patch: { rotation },
                           })
                         }
                       />
@@ -559,17 +552,16 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                         <span className="fcp-insp-label" style={{ textTransform: 'capitalize' }}>
                           {edge}
                         </span>
-                        <input
-                          type="range"
-                          className="fcp-range"
+                        <ProSlider
                           min={0}
                           max={48}
+                          defaultValue={0}
                           value={selectedClip.crop[edge]}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             dispatch({
                               type: 'UPDATE_CLIP_CROP',
                               clipId: selectedClip.id,
-                              patch: { [edge]: parseFloat(e.target.value) },
+                              patch: { [edge]: v },
                             })
                           }
                         />
@@ -647,18 +639,17 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                           </div>
                           <div className="fcp-insp-row" style={{ marginBottom: 0 }}>
                             <span className="fcp-insp-label">Amount</span>
-                            <input
-                              type="range"
-                              className="fcp-range"
+                            <ProSlider
                               min={0}
                               max={100}
+                              defaultValue={50}
                               value={fx.intensity}
-                              onChange={(e) =>
+                              onChange={(intensity) =>
                                 dispatch({
                                   type: 'UPDATE_EFFECT',
                                   clipId: selectedClip.id,
                                   effectId: fx.id,
-                                  patch: { intensity: parseFloat(e.target.value) },
+                                  patch: { intensity },
                                 })
                               }
                             />
@@ -802,17 +793,17 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                   ).map(([key, label]) => (
                     <div className="fcp-insp-row" key={key}>
                       <span className="fcp-insp-label">{label}</span>
-                      <input
-                        type="range"
-                        className="fcp-range"
+                      <ProSlider
                         min={-100}
                         max={100}
+                        defaultValue={0}
+                        ariaLabel={label}
                         value={selectedClip.color[key]}
-                        onChange={(e) =>
+                        onChange={(v) =>
                           dispatch({
                             type: 'UPDATE_CLIP_COLOR',
                             clipId: selectedClip.id,
-                            patch: { [key]: parseFloat(e.target.value) },
+                            patch: { [key]: v },
                           })
                         }
                       />
@@ -873,18 +864,18 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                   <div className="fcp-insp-row">
                     <span className="fcp-insp-label">Volume</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
+                    <ProSlider
                       min={-60}
                       max={12}
                       step={0.5}
+                      defaultValue={0}
+                      ariaLabel="Volume dB"
                       value={selectedClip.audio.volumeDb}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         dispatch({
                           type: 'UPDATE_CLIP_AUDIO',
                           clipId: selectedClip.id,
-                          patch: { volumeDb: parseFloat(e.target.value) },
+                          patch: { volumeDb: v },
                         })
                       }
                     />
@@ -909,17 +900,17 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                   <div className="fcp-insp-row">
                     <span className="fcp-insp-label">Pan</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
+                    <ProSlider
                       min={-100}
                       max={100}
+                      defaultValue={0}
+                      ariaLabel="Audio Pan"
                       value={selectedClip.audio.pan}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         dispatch({
                           type: 'UPDATE_CLIP_AUDIO',
                           clipId: selectedClip.id,
-                          patch: { pan: parseFloat(e.target.value) },
+                          patch: { pan: v },
                         })
                       }
                     />
@@ -941,18 +932,18 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                   <div className="fcp-insp-row">
                     <span className="fcp-insp-label">Fade In</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
+                    <ProSlider
                       min={0}
                       max={Math.min(5, selectedClip.duration / 2)}
                       step={0.1}
+                      defaultValue={0}
+                      ariaLabel="Fade In Seconds"
                       value={selectedClip.audio.fadeIn}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         dispatch({
                           type: 'UPDATE_CLIP_AUDIO',
                           clipId: selectedClip.id,
-                          patch: { fadeIn: parseFloat(e.target.value) },
+                          patch: { fadeIn: v },
                         })
                       }
                     />
@@ -977,18 +968,18 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
                   <div className="fcp-insp-row">
                     <span className="fcp-insp-label">Fade Out</span>
-                    <input
-                      type="range"
-                      className="fcp-range"
+                    <ProSlider
                       min={0}
                       max={Math.min(5, selectedClip.duration / 2)}
                       step={0.1}
+                      defaultValue={0}
+                      ariaLabel="Fade Out Seconds"
                       value={selectedClip.audio.fadeOut}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         dispatch({
                           type: 'UPDATE_CLIP_AUDIO',
                           clipId: selectedClip.id,
-                          patch: { fadeOut: parseFloat(e.target.value) },
+                          patch: { fadeOut: v },
                         })
                       }
                     />
@@ -1058,17 +1049,17 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                       </div>
                       <div className="fcp-insp-row">
                         <span className="fcp-insp-label">Size</span>
-                        <input
-                          type="range"
-                          className="fcp-range"
+                        <ProSlider
                           min={20}
                           max={140}
+                          defaultValue={64}
+                          ariaLabel="Title Font Size"
                           value={selectedClip.title.fontSize}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             dispatch({
                               type: 'UPDATE_CLIP_TITLE',
                               clipId: selectedClip.id,
-                              patch: { fontSize: parseFloat(e.target.value) },
+                              patch: { fontSize: v },
                             })
                           }
                         />

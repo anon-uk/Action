@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { NumericInput } from './NumericInput';
+import { ProSlider } from './ProSlider';
 import type { ThemeSeed, UiDensity } from '../types/editor';
 
 type SettingsTab = 'appearance' | 'editing' | 'audio' | 'export';
@@ -198,14 +199,13 @@ export const SettingsModal: React.FC = () => {
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <input
-                          type="range"
-                          className="fcp-range"
-                          style={{ width: 110 }}
+                        <ProSlider
+                          style={{ width: 120 }}
                           min={48}
                           max={92}
+                          defaultValue={62}
                           value={state.clipHeight}
-                          onChange={(e) => dispatch({ type: 'SET_CLIP_HEIGHT', height: parseInt(e.target.value, 10) })}
+                          onChange={(height) => dispatch({ type: 'SET_CLIP_HEIGHT', height })}
                         />
                         <NumericInput
                           value={state.clipHeight}
@@ -234,15 +234,14 @@ export const SettingsModal: React.FC = () => {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input
-                        type="range"
-                        className="fcp-range"
-                        style={{ width: 110 }}
+                      <ProSlider
+                        style={{ width: 120 }}
                         min={0.25}
                         max={2.0}
                         step={0.05}
+                        defaultValue={0.75}
                         value={settings.defaultTransitionDuration}
-                        onChange={(e) => update({ defaultTransitionDuration: parseFloat(e.target.value) })}
+                        onChange={(defaultTransitionDuration) => update({ defaultTransitionDuration })}
                       />
                       <NumericInput
                         value={settings.defaultTransitionDuration}
@@ -265,15 +264,14 @@ export const SettingsModal: React.FC = () => {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input
-                        type="range"
-                        className="fcp-range"
-                        style={{ width: 110 }}
+                      <ProSlider
+                        style={{ width: 120 }}
                         min={2}
                         max={10}
                         step={0.5}
+                        defaultValue={5.0}
                         value={settings.defaultStillDuration}
-                        onChange={(e) => update({ defaultStillDuration: parseFloat(e.target.value) })}
+                        onChange={(defaultStillDuration) => update({ defaultStillDuration })}
                       />
                       <NumericInput
                         value={settings.defaultStillDuration}
