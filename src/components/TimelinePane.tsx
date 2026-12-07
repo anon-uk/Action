@@ -1128,8 +1128,8 @@ export const TimelinePane: React.FC = () => {
                     e.stopPropagation();
                     dispatch({ type: 'SELECT_CLIPS', clipIds: [clip.id] });
                     setCtxMenu({
-                      x: Math.min(window.innerWidth - 220, e.clientX),
-                      y: Math.min(window.innerHeight - 310, e.clientY),
+                      x: Math.max(8, Math.min(window.innerWidth - 232, e.clientX)),
+                      y: Math.max(8, Math.min(window.innerHeight - 430, e.clientY)),
                       clip,
                     });
                   }}
@@ -1613,20 +1613,39 @@ export const TimelinePane: React.FC = () => {
           }}
         >
           <div
+            ref={(el) => {
+              if (!el) return;
+              const rect = el.getBoundingClientRect();
+              const pad = 8;
+              let nextX = ctxMenu.x;
+              let nextY = ctxMenu.y;
+              if (rect.right > window.innerWidth - pad) {
+                nextX = Math.max(pad, window.innerWidth - rect.width - pad);
+              }
+              if (rect.bottom > window.innerHeight - pad) {
+                nextY = Math.max(pad, window.innerHeight - rect.height - pad);
+              }
+              if (nextX !== ctxMenu.x || nextY !== ctxMenu.y) {
+                el.style.left = `${nextX}px`;
+                el.style.top = `${nextY}px`;
+              }
+            }}
             style={{
               position: 'fixed',
               left: ctxMenu.x,
               top: ctxMenu.y,
-              width: 214,
+              width: 222,
+              maxHeight: 'calc(100vh - 16px)',
+              overflowY: 'auto',
               background: 'var(--md-sys-color-surface-container-high)',
               border: '1px solid var(--md-sys-color-outline-variant)',
-              borderRadius: 18,
+              borderRadius: 12,
               padding: 6,
               boxShadow: '0 18px 46px rgba(0,0,0,0.68)',
               display: 'flex',
               flexDirection: 'column',
               gap: 2,
-              animation: 'm3-dialog-enter 0.2s var(--md-spring-fast-spatial) both',
+              animation: 'm3-dialog-enter 0.16s var(--md-spring-fast-spatial) both',
             }}
             onClick={(e) => e.stopPropagation()}
           >
