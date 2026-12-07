@@ -88,6 +88,9 @@ export const HelpGuideModal: React.FC = () => {
     >
       <div
         className="fcp-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Action Help Guide and Visual Reference"
         style={{ width: 820, height: 590, maxHeight: '88vh' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -177,17 +180,17 @@ export const HelpGuideModal: React.FC = () => {
 
                     {/* Primary Clips */}
                     <rect x="18" y="74" width="174" height="34" rx="8" fill="#214568" stroke="#f7c948" strokeWidth="2" />
-                    <text x="30" y="95" fill="#fff" fontSize="11" fontWeight="600">Primary Clip 1 (Selected)</text>
+                    <text x="30" y="95" fill="#fff" fontSize="10.5" fontWeight="600">Clip 1 (Selected)</text>
 
                     <rect x="194" y="74" width="180" height="34" rx="8" fill="#214568" stroke="#3772ad" strokeWidth="1.5" />
-                    <text x="206" y="95" fill="#fff" fontSize="11" fontWeight="600">Primary Clip 2 (Magnetic)</text>
+                    <text x="234" y="95" fill="#fff" fontSize="10.5" fontWeight="600">Clip 2 (Magnetic)</text>
 
                     {/* Transition Pill */}
-                    <rect x="167" y="81" width="52" height="20" rx="10" fill="rgba(168,199,250,0.38)" stroke="#d3e3fd" />
-                    <text x="176" y="94" fill="#fff" fontSize="9.5" fontWeight="700">Dissolve</text>
+                    <rect x="166" y="81" width="56" height="20" rx="10" fill="rgba(42,64,104,0.92)" stroke="#d3e3fd" />
+                    <text x="194" y="94" fill="#fff" fontSize="9.5" fontWeight="700" textAnchor="middle">Dissolve</text>
 
                     <rect x="376" y="74" width="166" height="34" rx="8" fill="#214568" stroke="#3772ad" strokeWidth="1.5" />
-                    <text x="388" y="95" fill="#fff" fontSize="11" fontWeight="600">Primary Clip 3</text>
+                    <text x="392" y="95" fill="#fff" fontSize="10.5" fontWeight="600">Primary Clip 3</text>
 
                     {/* Connected Audio */}
                     <rect x="18" y="128" width="440" height="30" rx="8" fill="#154e35" stroke="#4ad98b" strokeWidth="1.5" />
@@ -209,9 +212,15 @@ export const HelpGuideModal: React.FC = () => {
                   <div className="fcp-insp-section" style={{ marginBottom: 0 }}>
                     <div className="fcp-insp-section-header">Precision Trimming & Blade</div>
                     <div style={{ fontSize: 11, color: 'var(--fcp-text-secondary)', lineHeight: 1.5 }}>
-                      Drag any clip edge to ripple-trim, press <span className="fcp-kbd">⌥[</span> /{' '}
-                      <span className="fcp-kbd">⌥]</span> to trim directly to the Playhead, or{' '}
-                      <span className="fcp-kbd">⌘B</span> / <span className="fcp-kbd">⇧⌘B</span> to razor-cut.
+                      Drag any clip edge to ripple-trim, press{' '}
+                      <span style={{ whiteSpace: 'nowrap' }}>
+                        <span className="fcp-kbd">⌥[</span> / <span className="fcp-kbd">⌥]</span>
+                      </span>{' '}
+                      to trim directly to the Playhead, or{' '}
+                      <span style={{ whiteSpace: 'nowrap' }}>
+                        <span className="fcp-kbd">⌘B</span> / <span className="fcp-kbd">⇧⌘B</span>
+                      </span>{' '}
+                      to razor-cut.
                     </div>
                   </div>
                 </div>

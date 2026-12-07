@@ -149,7 +149,7 @@ export const TopToolbar: React.FC = () => {
                         color: 'var(--md-sys-color-on-surface-variant)',
                       }}
                     >
-                      v1.2.2
+                      v1.2.3
                     </span>
                   </div>
                   <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)', fontFamily: 'var(--font-mono)' }}>

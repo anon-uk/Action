@@ -220,7 +220,10 @@ export const OobeSetupModal: React.FC<OobeSetupModalProps> = ({ open, onClose })
                           height: 16,
                           borderRadius: 6,
                           background: t.swatch,
-                          border: '1px solid rgba(255,255,255,0.2)',
+                          border:
+                            t.id === 'obsidian'
+                              ? '1.5px solid rgba(255,255,255,0.48)'
+                              : '1px solid rgba(255,255,255,0.2)',
                           flexShrink: 0,
                         }}
                       />

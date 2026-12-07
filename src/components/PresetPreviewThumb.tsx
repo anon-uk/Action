@@ -108,11 +108,19 @@ function renderPreviewDataUrl(spec: PreviewSpec): string {
       ctx.restore();
     }
   } else if (spec.kind === 'title') {
-    // Subtle dark studio backdrop so the title typography pops clearly
+    // Subtle dark studio backdrop so the title typography pops clearly without clipping
     drawProceduralScene(ctx, 'forest-drone', 1.2, w, h);
-    ctx.fillStyle = 'rgba(8, 10, 14, 0.48)';
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.52)';
     ctx.fillRect(0, 0, w, h);
-    drawTitleOverlay(ctx, spec.title, 1.5, 4.0, w, h);
+    ctx.save();
+    ctx.translate(w * 0.06, -h * 0.04);
+    ctx.scale(0.88, 0.88);
+    const previewTitle: TitleSettings = {
+      ...spec.title,
+      fontSize: Math.min(spec.title.fontSize, 56),
+    };
+    drawTitleOverlay(ctx, previewTitle, 1.5, 4.0, w, h);
+    ctx.restore();
   } else if (spec.kind === 'generator') {
     if (spec.presetId === 'color-bars') {
       const bars = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'];

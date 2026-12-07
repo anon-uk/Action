@@ -200,7 +200,14 @@ export const DriveSyncModal: React.FC<DriveSyncModalProps> = ({ open, onClose })
 
   return (
     <div className="fcp-modal-backdrop" onClick={onClose}>
-      <div className="fcp-modal" style={{ width: 540 }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="fcp-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Cloud and Project Sync"
+        style={{ width: 540 }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="fcp-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <Cloud size={17} color="var(--md-sys-color-primary)" />

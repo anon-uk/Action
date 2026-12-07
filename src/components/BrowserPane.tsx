@@ -400,14 +400,20 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                 })}
               </div>
             ) : (
-              <div style={{ flex: 1, overflowY: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+              <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+                <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11 }}>
+                  <colgroup>
+                    <col style={{ width: 'auto' }} />
+                    <col style={{ width: 54 }} />
+                    <col style={{ width: 46 }} />
+                    <col style={{ width: 42 }} />
+                  </colgroup>
                   <thead>
-                    <tr style={{ background: '#222226', color: '#8e8e93', textAlign: 'left' }}>
+                    <tr style={{ background: 'var(--md-sys-color-surface-container-low)', color: 'var(--fcp-text-muted)', textAlign: 'left' }}>
                       <th style={{ padding: '5px 8px', fontWeight: 500 }}>Name</th>
-                      <th style={{ padding: '5px 6px', fontWeight: 500 }}>Duration</th>
-                      <th style={{ padding: '5px 6px', fontWeight: 500 }}>Type</th>
-                      <th style={{ padding: '5px 6px', fontWeight: 500 }}>Rating</th>
+                      <th style={{ padding: '5px 4px', fontWeight: 500 }}>Dur</th>
+                      <th style={{ padding: '5px 4px', fontWeight: 500 }}>Type</th>
+                      <th style={{ padding: '5px 4px', fontWeight: 500 }}>Rate</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -415,7 +421,11 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                       <tr
                         key={asset.id}
                         draggable
-                        onDragStart={(e) => e.dataTransfer.setData('application/x-fcp-asset', asset.id)}
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = 'copy';
+                          e.dataTransfer.setData('application/x-fcp-asset', asset.id);
+                          e.dataTransfer.setData('text/plain', `fcp-asset:${asset.id}`);
+                        }}
                         onClick={() => dispatch({ type: 'SELECT_ASSET', assetId: asset.id })}
                         onDoubleClick={() => dispatch({ type: 'EDIT_APPEND', assetId: asset.id })}
                         style={{
@@ -423,18 +433,28 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                             state.selectedAssetId === asset.id
                               ? 'rgba(47,128,237,0.28)'
                               : 'transparent',
-                          borderBottom: '1px solid #242428',
+                          borderBottom: '1px solid var(--md-sys-color-outline-variant)',
                           cursor: 'pointer',
                         }}
                       >
-                        <td style={{ padding: '5px 8px' }}>{asset.name}</td>
-                        <td style={{ padding: '5px 6px', fontFamily: 'var(--font-mono)', fontSize: 10 }}>
+                        <td
+                          title={asset.name}
+                          style={{
+                            padding: '5px 8px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {asset.name}
+                        </td>
+                        <td style={{ padding: '5px 4px', fontFamily: 'var(--font-mono)', fontSize: 10, whiteSpace: 'nowrap' }}>
                           {formatShortDuration(asset.duration, asset.fps)}
                         </td>
-                        <td style={{ padding: '5px 6px', textTransform: 'capitalize', color: '#8e8e93' }}>
+                        <td style={{ padding: '5px 4px', textTransform: 'capitalize', color: 'var(--fcp-text-muted)', fontSize: 10, whiteSpace: 'nowrap' }}>
                           {asset.kind}
                         </td>
-                        <td style={{ padding: '5px 6px' }}>
+                        <td style={{ padding: '5px 4px', fontSize: 10, whiteSpace: 'nowrap' }}>
                           {asset.rating === 'favorite' && (
                             <span style={{ color: '#30d158' }}>● Fav</span>
                           )}

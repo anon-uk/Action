@@ -99,6 +99,11 @@ const ColorWheel: React.FC<ColorWheelProps> = ({ label, value, onChange }) => {
 export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
   const { state, dispatch, activeProject, selectedClip } = useEditor();
   const lutInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [state.inspectorTab]);
 
   const selectedTransition = state.selectedTransitionId
     ? activeProject.transitions.find((t) => t.id === state.selectedTransitionId) || null
@@ -148,7 +153,7 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
       </div>
 
       {/* Body */}
-      <div className="fcp-inspector-body">
+      <div ref={bodyRef} className="fcp-inspector-body">
         {selectedCaption && (
           <div className="fcp-insp-section" style={{ marginBottom: 10 }}>
             <div className="fcp-insp-section-header">

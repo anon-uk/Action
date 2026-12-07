@@ -36,12 +36,22 @@ export const CurvesEditor: React.FC<CurvesEditorProps> = ({ curves, onChange }) 
     });
   };
 
+  const W = 200;
+  const H = 130;
+  const PAD = 8;
+  const innerW = W - PAD * 2;
+  const innerH = H - PAD * 2;
+  const toSvgX = (nx: number) => PAD + nx * innerW;
+  const toSvgY = (ny: number) => PAD + (1 - ny) * innerH;
+
   const getNormalizedCoords = (clientX: number, clientY: number): [number, number] => {
     const svg = svgRef.current;
     if (!svg) return [0.5, 0.5];
     const rect = svg.getBoundingClientRect();
-    const x = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-    const y = clamp(1 - (clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+    const padX = (PAD / W) * rect.width;
+    const padY = (PAD / H) * rect.height;
+    const x = clamp((clientX - rect.left - padX) / Math.max(1, rect.width - padX * 2), 0, 1);
+    const y = clamp(1 - (clientY - rect.top - padY) / Math.max(1, rect.height - padY * 2), 0, 1);
     return [Number(x.toFixed(3)), Number(y.toFixed(3))];
   };
 
@@ -89,7 +99,7 @@ export const CurvesEditor: React.FC<CurvesEditorProps> = ({ curves, onChange }) 
 
   // Build smooth SVG polyline
   const pathD = sorted
-    .map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${(x * 200).toFixed(1)} ${((1 - y) * 130).toFixed(1)}`)
+    .map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${toSvgX(x).toFixed(1)} ${toSvgY(y).toFixed(1)}`)
     .join(' ');
 
   return (
@@ -119,7 +129,7 @@ export const CurvesEditor: React.FC<CurvesEditorProps> = ({ curves, onChange }) 
 
       <svg
         ref={svgRef}
-        viewBox="0 0 200 130"
+        viewBox={`0 0 ${W} ${H}`}
         onPointerDown={handleSvgPointerDown}
         style={{
           width: '100%',
@@ -133,22 +143,22 @@ export const CurvesEditor: React.FC<CurvesEditorProps> = ({ curves, onChange }) 
         }}
       >
         {/* 4x4 grid */}
-        {[50, 100, 150].map((gx) => (
-          <line key={gx} x1={gx} y1={0} x2={gx} y2={130} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+        {[0.25, 0.5, 0.75].map((t) => (
+          <line key={`gx-${t}`} x1={toSvgX(t)} y1={PAD} x2={toSvgX(t)} y2={H - PAD} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
         ))}
-        {[32.5, 65, 97.5].map((gy) => (
-          <line key={gy} x1={0} y1={gy} x2={200} y2={gy} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+        {[0.25, 0.5, 0.75].map((t) => (
+          <line key={`gy-${t}`} x1={PAD} y1={toSvgY(t)} x2={W - PAD} y2={toSvgY(t)} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
         ))}
         {/* Identity reference diagonal */}
-        <line x1={0} y1={130} x2={200} y2={0} stroke="rgba(255,255,255,0.14)" strokeDasharray="3 3" strokeWidth={1} />
+        <line x1={toSvgX(0)} y1={toSvgY(0)} x2={toSvgX(1)} y2={toSvgY(1)} stroke="rgba(255,255,255,0.14)" strokeDasharray="3 3" strokeWidth={1} />
         {/* Curve path */}
         <path d={pathD} fill="none" stroke={meta.stroke} strokeWidth={2} strokeLinejoin="round" />
         {/* Draggable control points */}
         {sorted.map(([px, py], idx) => (
           <circle
             key={`${idx}-${px}`}
-            cx={px * 200}
-            cy={(1 - py) * 130}
+            cx={toSvgX(px)}
+            cy={toSvgY(py)}
             r={4.5}
             fill="#141519"
             stroke={meta.stroke}

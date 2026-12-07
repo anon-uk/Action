@@ -9,6 +9,7 @@
 
 :root,
 [data-theme='indigo'] {
+  color-scheme: dark;
   --md-sys-color-surface-dim: #0c0e14;
   --md-sys-color-surface: #11141c;
   --md-sys-color-surface-container-lowest: #080a0f;
@@ -552,7 +553,7 @@ input[type='color']::-webkit-color-swatch {
 }
 
 .fcp-icon-btn:disabled {
-  opacity: 0.34;
+  opacity: 0.46;
   pointer-events: none;
 }
 

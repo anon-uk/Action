@@ -59,6 +59,32 @@ export const TimelinePane: React.FC = () => {
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; clip: TimelineClip } | null>(null);
   const [viewportW, setViewportW] = useState<number>(1800);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-dismiss timeline toolbar popovers on outside pointerdown or Escape
+  useEffect(() => {
+    if (!toolMenuOpen && !retimeMenuOpen && !captionsMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+        setToolMenuOpen(false);
+        setRetimeMenuOpen(false);
+        setCaptionsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToolMenuOpen(false);
+        setRetimeMenuOpen(false);
+        setCaptionsMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolMenuOpen, retimeMenuOpen, captionsMenuOpen]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -513,7 +539,7 @@ export const TimelinePane: React.FC = () => {
   return (
     <section className="fcp-lower-workspace">
       {/* Authentic FCP Timeline Toolbar */}
-      <div className="fcp-timeline-toolbar">
+      <div ref={toolbarRef} className="fcp-timeline-toolbar">
         {/* Left: Timeline Index + Q/W/E/D Edit Buttons + Tool Picker + Precision Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, position: 'relative' }}>
           <button
@@ -571,6 +597,7 @@ export const TimelinePane: React.FC = () => {
               onClick={() => {
                 setToolMenuOpen((v) => !v);
                 setRetimeMenuOpen(false);
+                setCaptionsMenuOpen(false);
               }}
             >
               {activeToolDef.icon}
@@ -635,7 +662,11 @@ export const TimelinePane: React.FC = () => {
               className={`fcp-icon-btn ${retimeMenuOpen ? 'active' : ''}`}
               title="Retime / Speed Controls (⌘R)"
               disabled={!selectedClip}
-              onClick={() => setRetimeMenuOpen((v) => !v)}
+              onClick={() => {
+                setRetimeMenuOpen((v) => !v);
+                setToolMenuOpen(false);
+                setCaptionsMenuOpen(false);
+              }}
             >
               <Gauge size={13} />
               {selectedClip && (selectedClip.speed !== 1 || selectedClip.reversed) && (
@@ -719,7 +750,11 @@ export const TimelinePane: React.FC = () => {
               id="btn-captions-menu"
               className={`fcp-icon-btn ${captionsMenuOpen || (activeProject.captions?.length ?? 0) > 0 ? 'active' : ''}`}
               title="Captions & On-Device Whisper AI"
-              onClick={() => setCaptionsMenuOpen((v) => !v)}
+              onClick={() => {
+                setCaptionsMenuOpen((v) => !v);
+                setToolMenuOpen(false);
+                setRetimeMenuOpen(false);
+              }}
             >
               <Subtitles size={13} />
               {(activeProject.captions?.length ?? 0) > 0 && (
@@ -872,6 +907,13 @@ export const TimelinePane: React.FC = () => {
               onChange={(zoom) => dispatch({ type: 'SET_ZOOM', zoom })}
               title="Timeline Zoom (Double-click to reset)"
             />
+            <button
+              className="fcp-icon-btn"
+              title="Zoom In (⌘+)"
+              onClick={() => dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom * 1.25 })}
+            >
+              <ZoomIn size={12} />
+            </button>
             <button
               className="fcp-icon-btn"
               title="Zoom to Fit (⇧Z)"
@@ -1531,7 +1573,7 @@ export const TimelinePane: React.FC = () => {
                   title={`${cue.text} (${cue.startTime.toFixed(2)}s – ${cue.endTime.toFixed(2)}s) • Drag to move, click to edit in Inspector`}
                   style={{
                     position: 'absolute',
-                    top: 6,
+                    top: 14,
                     left: leftPx,
                     width: widthPx,
                     height: 22,
@@ -1561,9 +1603,21 @@ export const TimelinePane: React.FC = () => {
               const outClip = primaryClips.find((c) => c.id === tr.afterClipId);
               if (!outClip) return null;
               const cutTime = outClip.startTime + outClip.duration;
-              const wPx = Math.max(30, tr.duration * pxPerSec);
+              const wPx = Math.max(48, tr.duration * pxPerSec);
               const leftPx = cutTime * pxPerSec - wPx / 2;
               const isSelected = state.selectedTransitionId === tr.id;
+              const shortLabel =
+                tr.type === 'cross-dissolve'
+                  ? 'Dissolve'
+                  : tr.type === 'dip-to-black'
+                  ? 'Dip Blk'
+                  : tr.type === 'dip-to-white'
+                  ? 'Dip Wht'
+                  : tr.type === 'slide-left'
+                  ? 'Slide'
+                  : tr.type === 'wipe-right'
+                  ? 'Wipe'
+                  : 'Zoom';
               return (
                 <div
                   key={tr.id}
@@ -1579,7 +1633,7 @@ export const TimelinePane: React.FC = () => {
                     dispatch({ type: 'SELECT_TRANSITION', transitionId: tr.id });
                   }}
                 >
-                  {tr.name}
+                  {wPx >= 96 ? tr.name : shortLabel}
                 </div>
               );
             })}
@@ -1738,20 +1792,22 @@ export const TimelinePane: React.FC = () => {
                 <span className="fcp-kbd">⌃⇧S</span>
               </button>
             )}
-            <button
-              className="fcp-tree-item"
-              onClick={() => {
-                dispatch({ type: 'TOGGLE_CLIP_ANIMATION', clipId: ctxMenu.clip.id });
-                setCtxMenu(null);
-              }}
-            >
-              <span style={{ flex: 1 }}>
-                {state.expandedAnimationClipIds.includes(ctxMenu.clip.id)
-                  ? 'Hide Video Animation'
-                  : 'Show Video Animation'}
-              </span>
-              <span className="fcp-kbd">⌃V</span>
-            </button>
+            {ctxMenu.clip.kind !== 'audio' && (
+              <button
+                className="fcp-tree-item"
+                onClick={() => {
+                  dispatch({ type: 'TOGGLE_CLIP_ANIMATION', clipId: ctxMenu.clip.id });
+                  setCtxMenu(null);
+                }}
+              >
+                <span style={{ flex: 1 }}>
+                  {state.expandedAnimationClipIds.includes(ctxMenu.clip.id)
+                    ? 'Hide Video Animation'
+                    : 'Show Video Animation'}
+                </span>
+                <span className="fcp-kbd">⌃V</span>
+              </button>
+            )}
             {ctxMenu.clip.kind === 'compound' ? (
               <button
                 className="fcp-tree-item"

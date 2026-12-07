@@ -71,7 +71,13 @@ export const ShareModal: React.FC = () => {
 
   return (
     <div className="fcp-modal-backdrop" onClick={() => !exporting && dispatch({ type: 'SET_SHARE_MODAL', open: false })}>
-      <div className="fcp-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="fcp-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Export Master File"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="fcp-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Film size={16} color="var(--fcp-accent-blue)" />
@@ -79,6 +85,7 @@ export const ShareModal: React.FC = () => {
           </div>
           <button
             className="fcp-icon-btn"
+            aria-label="Close Export Dialog"
             disabled={exporting}
             onClick={() => dispatch({ type: 'SET_SHARE_MODAL', open: false })}
           >

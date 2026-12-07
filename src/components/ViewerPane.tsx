@@ -609,13 +609,22 @@ export const ViewerPane: React.FC = () => {
                   pointerEvents: 'auto',
                 }}
               />
-              <div className="fcp-viewer-badge" style={{ color: '#6ab0ff' }}>
+              <div
+                className="fcp-viewer-badge"
+                style={{
+                  color: '#6ab0ff',
+                  top: 'auto',
+                  bottom: 10,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                }}
+              >
                 X:{selectedClip.transform.x} Y:{selectedClip.transform.y} • {selectedClip.transform.scaleX}% • {selectedClip.transform.rotation}°
               </div>
             </div>
           )}
 
-          {/* Interactive Draggable Crop Overlay */}
+          {/* Interactive Draggable Crop Overlay with Visible Edge Grip Handles */}
           {state.viewerOverlay === 'crop' && selectedClip && (
             <div
               style={{
@@ -632,23 +641,31 @@ export const ViewerPane: React.FC = () => {
               <div
                 onMouseDown={(e) => startCropEdgeDrag(e, 'left')}
                 title="Drag left crop edge"
-                style={{ position: 'absolute', left: -6, top: '20%', bottom: '20%', width: 12, cursor: 'ew-resize', pointerEvents: 'auto' }}
-              />
+                style={{ position: 'absolute', left: -7, top: '50%', transform: 'translateY(-50%)', width: 14, height: 34, cursor: 'ew-resize', pointerEvents: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <div style={{ width: 4, height: 24, borderRadius: 99, background: '#f5c43d', boxShadow: '0 1px 4px rgba(0,0,0,0.8)' }} />
+              </div>
               <div
                 onMouseDown={(e) => startCropEdgeDrag(e, 'right')}
                 title="Drag right crop edge"
-                style={{ position: 'absolute', right: -6, top: '20%', bottom: '20%', width: 12, cursor: 'ew-resize', pointerEvents: 'auto' }}
-              />
+                style={{ position: 'absolute', right: -7, top: '50%', transform: 'translateY(-50%)', width: 14, height: 34, cursor: 'ew-resize', pointerEvents: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <div style={{ width: 4, height: 24, borderRadius: 99, background: '#f5c43d', boxShadow: '0 1px 4px rgba(0,0,0,0.8)' }} />
+              </div>
               <div
                 onMouseDown={(e) => startCropEdgeDrag(e, 'top')}
                 title="Drag top crop edge"
-                style={{ position: 'absolute', top: -6, left: '20%', right: '20%', height: 12, cursor: 'ns-resize', pointerEvents: 'auto' }}
-              />
+                style={{ position: 'absolute', top: -7, left: '50%', transform: 'translateX(-50%)', width: 34, height: 14, cursor: 'ns-resize', pointerEvents: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <div style={{ width: 24, height: 4, borderRadius: 99, background: '#f5c43d', boxShadow: '0 1px 4px rgba(0,0,0,0.8)' }} />
+              </div>
               <div
                 onMouseDown={(e) => startCropEdgeDrag(e, 'bottom')}
                 title="Drag bottom crop edge"
-                style={{ position: 'absolute', bottom: -6, left: '20%', right: '20%', height: 12, cursor: 'ns-resize', pointerEvents: 'auto' }}
-              />
+                style={{ position: 'absolute', bottom: -7, left: '50%', transform: 'translateX(-50%)', width: 34, height: 14, cursor: 'ns-resize', pointerEvents: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
+                <div style={{ width: 24, height: 4, borderRadius: 99, background: '#f5c43d', boxShadow: '0 1px 4px rgba(0,0,0,0.8)' }} />
+              </div>
             </div>
           )}
         </div>

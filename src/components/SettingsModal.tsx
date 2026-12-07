@@ -812,7 +812,10 @@ export const SettingsModal: React.FC = () => {
                             height: 14,
                             borderRadius: 5,
                             background: t.color,
-                            border: '1px solid rgba(255,255,255,0.16)',
+                            border:
+                              t.id === 'obsidian'
+                                ? '1.5px solid rgba(255,255,255,0.48)'
+                                : '1px solid rgba(255,255,255,0.16)',
                             flexShrink: 0,
                           }}
                         />
