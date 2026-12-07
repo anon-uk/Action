@@ -1,14 +1,20 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Cloud,
   Download,
   Film,
+  FolderPlus,
+  LayoutGrid,
+  Maximize2,
+  Palette,
   PanelLeft,
   PanelRight,
   Redo2,
+  RotateCcw,
   Settings,
   Share,
+  SlidersHorizontal,
   Type,
   Undo2,
 } from 'lucide-react';
@@ -16,12 +22,70 @@ import { useEditor } from '../store/editorStore';
 import { importLocalFile } from '../utils/demoMedia';
 import { DriveSyncModal } from './DriveSyncModal';
 
+/** Simple Google-colored Material clapboard icon */
+export const GoogleClapboardIcon: React.FC<{ size?: number }> = ({ size = 22 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    {/* Clapper top slate bar with 4 Google brand color stripes */}
+    <clipPath id="clapper-top-clip">
+      <rect x="2" y="3.5" width="20" height="5.5" rx="2" />
+    </clipPath>
+    <g clipPath="url(#clapper-top-clip)">
+      <path d="M1 3.5H7.5L5.2 9H1V3.5Z" fill="#4285F4" />
+      <path d="M7.5 3.5H12.8L10.5 9H5.2L7.5 3.5Z" fill="#EA4335" />
+      <path d="M12.8 3.5H18.1L15.8 9H10.5L12.8 3.5Z" fill="#FBBC05" />
+      <path d="M18.1 3.5H23V9H15.8L18.1 3.5Z" fill="#34A853" />
+    </g>
+    {/* Clean Material slate body */}
+    <rect
+      x="2"
+      y="9.8"
+      width="20"
+      height="10.7"
+      rx="2.4"
+      fill="#262930"
+      stroke="rgba(255,255,255,0.16)"
+      strokeWidth="1"
+    />
+    {/* Subtle slate divider lines */}
+    <rect x="5" y="13.2" width="14" height="1.4" rx="0.7" fill="rgba(255,255,255,0.22)" />
+    <rect x="5" y="16.2" width="8.5" height="1.4" rx="0.7" fill="#4285F4" fillOpacity="0.85" />
+  </svg>
+);
+
 export const TopToolbar: React.FC = () => {
   const { state, dispatch, activeProject } = useEditor();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const appMenuRef = useRef<HTMLDivElement | null>(null);
   const [driveOpen, setDriveOpen] = useState(false);
+  const [appMenuOpen, setAppMenuOpen] = useState(false);
 
   const showLabels = state.settings.showToolbarLabels;
+
+  // Close Application Options panel on outside click or Escape
+  useEffect(() => {
+    if (!appMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (appMenuRef.current && !appMenuRef.current.contains(e.target as Node)) {
+        setAppMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAppMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [appMenuOpen]);
 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -42,11 +106,179 @@ export const TopToolbar: React.FC = () => {
 
   return (
     <header className="fcp-topbar">
-      {/* Left: Brand, Browser Mode, Import, Undo/Redo */}
+      {/* Left: Google Clapboard App Options Trigger, Browser Mode, Import, Undo/Redo */}
       <div className="fcp-topbar-group">
-        <div className="fcp-brand-pill" title="Action — Magnetic Timeline Video Editor">
-          <span className="fcp-brand-dot" />
-          <span className="fcp-brand-name">Action</span>
+        <div ref={appMenuRef} style={{ position: 'relative' }}>
+          <button
+            id="btn-app-menu"
+            className={`fcp-app-menu-btn ${appMenuOpen ? 'active' : ''}`}
+            title="Application Options"
+            aria-label="Application Options"
+            aria-expanded={appMenuOpen}
+            onClick={() => setAppMenuOpen((v) => !v)}
+          >
+            <GoogleClapboardIcon size={21} />
+          </button>
+
+          {appMenuOpen && (
+            <div className="fcp-app-menu-popover" role="menu">
+              {/* Header */}
+              <div className="fcp-app-menu-header">
+                <GoogleClapboardIcon size={22} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--md-sys-color-on-surface)' }}>
+                      Action Studio
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontFamily: 'var(--font-mono)',
+                        padding: '1px 6px',
+                        borderRadius: 999,
+                        background: 'var(--md-sys-color-surface-container-highest)',
+                        color: 'var(--md-sys-color-on-surface-variant)',
+                      }}
+                    >
+                      v1.1.1
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)', fontFamily: 'var(--font-mono)' }}>
+                    {activeProject.width}×{activeProject.height} • {activeProject.fps}p • {state.settings.colorSpace.toUpperCase()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="fcp-app-menu-section">Project & File</div>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  const name = `Sequence ${state.projects.length + 1}`;
+                  dispatch({
+                    type: 'CREATE_PROJECT',
+                    name,
+                    width: state.settings.defaultExportWidth,
+                    height: state.settings.defaultExportHeight,
+                    fps: state.settings.defaultFps,
+                  });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <FolderPlus size={14} />
+                <span>New Sequence</span>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'SET_SETTINGS_MODAL', open: true, tab: 'project' });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <SlidersHorizontal size={14} />
+                <span>Sequence Properties…</span>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  setAppMenuOpen(false);
+                  fileInputRef.current?.click();
+                }}
+              >
+                <Download size={14} />
+                <span>Import Media…</span>
+                <kbd>⌘I</kbd>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  setAppMenuOpen(false);
+                  dispatch({ type: 'SET_SHARE_MODAL', open: true });
+                }}
+              >
+                <Share size={14} />
+                <span>Export Master Video…</span>
+                <kbd>⌘E</kbd>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  setAppMenuOpen(false);
+                  setDriveOpen(true);
+                }}
+              >
+                <Cloud size={14} />
+                <span>Cloud & Google Drive…</span>
+              </button>
+
+              <div className="fcp-app-menu-divider" />
+              <div className="fcp-app-menu-section">Workspace Presets</div>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'APPLY_WORKSPACE_PRESET', preset: 'editing' });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <LayoutGrid size={14} />
+                <span>Standard Editing</span>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'APPLY_WORKSPACE_PRESET', preset: 'color' });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <Palette size={14} />
+                <span>Color Grading & Scopes</span>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'APPLY_WORKSPACE_PRESET', preset: 'focus' });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <Maximize2 size={14} />
+                <span>Focus Timeline</span>
+              </button>
+
+              <div className="fcp-app-menu-divider" />
+              <div className="fcp-app-menu-section">Application</div>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'SET_SETTINGS_MODAL', open: true, tab: 'project' });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <Settings size={14} />
+                <span>Preferences & Settings…</span>
+                <kbd>⌘,</kbd>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'SET_SHORTCUTS_MODAL', open: true });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <BookOpen size={14} />
+                <span>Help Guide & Shortcuts</span>
+                <kbd>?</kbd>
+              </button>
+              <button
+                className="fcp-app-menu-item danger"
+                onClick={() => {
+                  dispatch({ type: 'RESET_DEMO_PROJECT' });
+                  setAppMenuOpen(false);
+                }}
+              >
+                <RotateCcw size={14} />
+                <span>Reset Demo Project</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <button
@@ -128,9 +360,12 @@ export const TopToolbar: React.FC = () => {
         </button>
       </div>
 
-      {/* Center: Clean Active Project Title & Spec */}
+      {/* Center: Clean Active Project Title & Spec (click to open Sequence Properties) */}
       <div className="fcp-topbar-group">
-        <div
+        <button
+          type="button"
+          title="Click to edit Sequence Properties"
+          onClick={() => dispatch({ type: 'SET_SETTINGS_MODAL', open: true, tab: 'project' })}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -140,6 +375,7 @@ export const TopToolbar: React.FC = () => {
             borderRadius: 999,
             padding: '4px 14px',
             height: 28,
+            cursor: 'pointer',
           }}
         >
           {state.exportProgress !== null && (
@@ -160,7 +396,7 @@ export const TopToolbar: React.FC = () => {
           <span style={{ color: 'var(--fcp-text-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}>
             {activeProject.width}×{activeProject.height} • {activeProject.fps}p
           </span>
-        </div>
+        </button>
       </div>
 
       {/* Right: Workspace Panels, Cloud, Help, Settings, Export */}
@@ -206,7 +442,7 @@ export const TopToolbar: React.FC = () => {
         <button
           id="btn-settings"
           className="fcp-icon-btn"
-          title="Settings & Themes (⌘,)"
+          title="Settings & Preferences (⌘,)"
           onClick={() => dispatch({ type: 'SET_SETTINGS_MODAL', open: true })}
         >
           <Settings size={13} />

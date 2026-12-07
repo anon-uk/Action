@@ -1840,3 +1840,110 @@ input[type='color']::-webkit-color-swatch {
   border-radius: 8px;
   color: var(--md-sys-color-primary);
 }
+
+/* Top-Left Google Clapboard Icon Button & Application Options Panel */
+.fcp-app-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.fcp-app-menu-btn:hover {
+  background: var(--md-sys-color-surface-container-high);
+  border-color: var(--md-sys-color-outline-variant);
+}
+
+.fcp-app-menu-btn.active {
+  background: var(--md-sys-color-surface-container-highest);
+  border-color: var(--md-sys-color-outline);
+}
+
+.fcp-app-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 268px;
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  padding: 6px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: m3-tab-content-enter 0.18s var(--md-spring-default-spatial) both;
+}
+
+.fcp-app-menu-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  margin-bottom: 4px;
+}
+
+.fcp-app-menu-section {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fcp-text-muted);
+  padding: 6px 10px 3px;
+}
+
+.fcp-app-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.fcp-app-menu-item:hover {
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.fcp-app-menu-item.danger {
+  color: #ff7b7b;
+}
+
+.fcp-app-menu-item.danger:hover {
+  background: rgba(255, 107, 107, 0.14);
+}
+
+.fcp-app-menu-item kbd {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--fcp-text-muted);
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.fcp-app-menu-divider {
+  height: 1px;
+  background: var(--md-sys-color-outline-variant);
+  margin: 4px 6px;
+}
+

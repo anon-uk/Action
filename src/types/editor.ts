@@ -237,20 +237,49 @@ export interface ExportSettings {
 export type ThemeSeed = 'indigo' | 'coral' | 'sage' | 'amber' | 'obsidian';
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
 
+export type TimecodeDisplay = 'smpte' | 'frames' | 'seconds';
+export type ColorWorkingSpace = 'rec709' | 'rec2020' | 'p3';
+export type PlaybackQuality = 'quality' | 'performance';
+export type ViewerBackground = 'black' | 'slate' | 'checkerboard';
+export type ViewerGridOverlay = 'none' | 'thirds' | 'crosshair' | 'golden';
+export type LoudnessTarget = 'none' | 'web-14' | 'ebu-23' | 'atsc-24';
+
 export interface EditorSettings {
   theme: ThemeSeed;
   uiDensity: UiDensity;
   showToolbarLabels: boolean;
+  // Project & Sequence
+  timecodeDisplay: TimecodeDisplay;
+  colorSpace: ColorWorkingSpace;
+  // Playback & Viewer
+  playbackQuality: PlaybackQuality;
+  viewerBackground: ViewerBackground;
+  viewerGridOverlay: ViewerGridOverlay;
+  preRollSeconds: number;
+  // Editing & Timeline
   defaultTransitionDuration: number; // seconds
   defaultStillDuration: number; // seconds
+  snapThresholdPx: number;
+  nudgeFrames: 1 | 5 | 10;
+  showClipFilmstrips: boolean;
+  showClipRoleBadges: boolean;
+  undoDepth: 20 | 50 | 100;
   autoSaveEnabled: boolean;
+  autoSaveIntervalSec: 2 | 30 | 60;
+  // Audio & Mixing
   defaultFps: 24 | 30 | 60;
+  audioSampleRate: 44100 | 48000 | 96000;
+  loudnessTarget: LoudnessTarget;
+  masterLimiter: boolean;
   showWaveformClipping: boolean;
   audioReferenceDb: 0 | -6 | -12;
+  defaultAudioFade: number; // seconds
+  // Export & Delivery
   defaultExportWidth: number;
   defaultExportHeight: number;
   defaultExportFormat: 'mp4' | 'webm';
   defaultExportQuality: 'high' | 'medium';
+  defaultExportBitrate: 'broadcast' | 'master' | 'web';
 }
 
 export function createDefaultSettings(): EditorSettings {
@@ -258,16 +287,33 @@ export function createDefaultSettings(): EditorSettings {
     theme: 'indigo',
     uiDensity: 'comfortable',
     showToolbarLabels: true,
+    timecodeDisplay: 'smpte',
+    colorSpace: 'rec709',
+    playbackQuality: 'quality',
+    viewerBackground: 'black',
+    viewerGridOverlay: 'none',
+    preRollSeconds: 2,
     defaultTransitionDuration: 0.75,
     defaultStillDuration: 5.0,
+    snapThresholdPx: 10,
+    nudgeFrames: 1,
+    showClipFilmstrips: true,
+    showClipRoleBadges: true,
+    undoDepth: 50,
     autoSaveEnabled: true,
+    autoSaveIntervalSec: 2,
     defaultFps: 30,
+    audioSampleRate: 48000,
+    loudnessTarget: 'web-14',
+    masterLimiter: true,
     showWaveformClipping: true,
     audioReferenceDb: 0,
-    defaultExportWidth: 1280,
-    defaultExportHeight: 720,
+    defaultAudioFade: 0.05,
+    defaultExportWidth: 1920,
+    defaultExportHeight: 1080,
     defaultExportFormat: 'mp4',
     defaultExportQuality: 'high',
+    defaultExportBitrate: 'master',
   };
 }
 
@@ -336,6 +382,7 @@ export interface EditorState {
   showShareModal: boolean;
   showShortcutsModal: boolean;
   showSettingsModal: boolean;
+  settingsModalTab?: string;
   exportProgress: number | null; // 0..1 or null
 
   // History

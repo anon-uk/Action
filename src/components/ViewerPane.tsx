@@ -254,7 +254,22 @@ export const ViewerPane: React.FC = () => {
             onModeChange={(mode) => dispatch({ type: 'SET_SCOPE_MODE', mode })}
           />
         )}
-        <div className="fcp-viewer-stage">
+        <div
+          className="fcp-viewer-stage"
+          style={
+            state.settings.viewerBackground === 'slate'
+              ? { background: '#1c1e24' }
+              : state.settings.viewerBackground === 'checkerboard'
+              ? {
+                  backgroundColor: '#1a1a1d',
+                  backgroundImage:
+                    'linear-gradient(45deg, #252529 25%, transparent 25%), linear-gradient(-45deg, #252529 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #252529 75%), linear-gradient(-45deg, transparent 75%, #252529 75%)',
+                  backgroundSize: '16px 16px',
+                  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                }
+              : undefined
+          }
+        >
         <div
           className="fcp-viewer-canvas-wrap"
           style={{
@@ -263,7 +278,17 @@ export const ViewerPane: React.FC = () => {
           }}
           onMouseDown={handleOverlayDrag}
         >
-          <canvas ref={canvasRef} width={960} height={540} className="fcp-viewer-canvas" />
+          <canvas
+            ref={canvasRef}
+            width={state.settings.playbackQuality === 'performance' ? 640 : 960}
+            height={
+              Math.round(
+                (state.settings.playbackQuality === 'performance' ? 640 : 960) *
+                  (activeProject.height / Math.max(1, activeProject.width))
+              )
+            }
+            className="fcp-viewer-canvas"
+          />
 
           {/* Skimmer source indicator */}
           {isSkimming && (
@@ -289,6 +314,30 @@ export const ViewerPane: React.FC = () => {
                   border: '1px dashed rgba(245,196,61,0.45)',
                 }}
               />
+            </div>
+          )}
+
+          {/* Composition Framing Guides (Rule of Thirds / Crosshair / Golden Ratio) */}
+          {state.settings.viewerGridOverlay === 'thirds' && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              <div style={{ position: 'absolute', left: '33.33%', top: 0, bottom: 0, width: 1, background: 'rgba(255,255,255,0.22)' }} />
+              <div style={{ position: 'absolute', left: '66.66%', top: 0, bottom: 0, width: 1, background: 'rgba(255,255,255,0.22)' }} />
+              <div style={{ position: 'absolute', top: '33.33%', left: 0, right: 0, height: 1, background: 'rgba(255,255,255,0.22)' }} />
+              <div style={{ position: 'absolute', top: '66.66%', left: 0, right: 0, height: 1, background: 'rgba(255,255,255,0.22)' }} />
+            </div>
+          )}
+          {state.settings.viewerGridOverlay === 'golden' && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              <div style={{ position: 'absolute', left: '38.2%', top: 0, bottom: 0, width: 1, background: 'rgba(251,188,5,0.3)' }} />
+              <div style={{ position: 'absolute', left: '61.8%', top: 0, bottom: 0, width: 1, background: 'rgba(251,188,5,0.3)' }} />
+              <div style={{ position: 'absolute', top: '38.2%', left: 0, right: 0, height: 1, background: 'rgba(251,188,5,0.3)' }} />
+              <div style={{ position: 'absolute', top: '61.8%', left: 0, right: 0, height: 1, background: 'rgba(251,188,5,0.3)' }} />
+            </div>
+          )}
+          {state.settings.viewerGridOverlay === 'crosshair' && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+              <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, background: 'rgba(255,255,255,0.22)' }} />
+              <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: 'rgba(255,255,255,0.22)' }} />
             </div>
           )}
 
@@ -417,7 +466,11 @@ export const ViewerPane: React.FC = () => {
                 setEditingTc(true);
               }}
             >
-              {formatTimecode(displayTime, activeProject.fps)}
+              {state.settings.timecodeDisplay === 'frames'
+                ? `${Math.round(displayTime * activeProject.fps)} f`
+                : state.settings.timecodeDisplay === 'seconds'
+                ? `${displayTime.toFixed(2)}s`
+                : formatTimecode(displayTime, activeProject.fps)}
             </div>
           )}
         </div>

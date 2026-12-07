@@ -301,7 +301,9 @@ function createInitialState(): EditorState {
 export type EditorAction =
   | { type: 'PUSH_HISTORY' }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<EditorSettings> }
-  | { type: 'SET_SETTINGS_MODAL'; open: boolean }
+  | { type: 'SET_SETTINGS_MODAL'; open: boolean; tab?: string }
+  | { type: 'UPDATE_PROJECT_PROPERTIES'; patch: Partial<Pick<FcpProject, 'name' | 'width' | 'height' | 'fps'>> }
+  | { type: 'APPLY_WORKSPACE_PRESET'; preset: 'editing' | 'color' | 'focus' }
   | { type: 'RESET_DEMO_PROJECT' }
   | { type: 'SET_PLAYHEAD'; time: number }
   | { type: 'SET_PLAYING'; isPlaying: boolean; rate?: number }
@@ -1756,7 +1758,54 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
 
     case 'SET_SETTINGS_MODAL':
-      return { ...state, showSettingsModal: action.open };
+      return {
+        ...state,
+        showSettingsModal: action.open,
+        settingsModalTab: action.tab ?? state.settingsModalTab,
+      };
+
+    case 'UPDATE_PROJECT_PROPERTIES': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        ...action.patch,
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'APPLY_WORKSPACE_PRESET': {
+      if (action.preset === 'color') {
+        return {
+          ...state,
+          showLibrariesSidebar: false,
+          showBrowser: false,
+          showInspector: true,
+          inspectorTab: 'color',
+          showVideoScopes: true,
+        };
+      }
+      if (action.preset === 'focus') {
+        return {
+          ...state,
+          showLibrariesSidebar: false,
+          showBrowser: false,
+          showInspector: false,
+          showVideoScopes: false,
+          showEffectsDrawer: false,
+        };
+      }
+      // 'editing' default
+      return {
+        ...state,
+        showLibrariesSidebar: true,
+        showBrowser: true,
+        showInspector: true,
+        showVideoScopes: false,
+      };
+    }
 
     case 'RESET_DEMO_PROJECT': {
       try {
