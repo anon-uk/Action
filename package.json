@@ -1,7 +1,7 @@
 {
   "name": "action-video-editor",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Final Cut Pro-style Magnetic Timeline video editor with Google Material 3 Expressive UI, Google Drive sync, and Chrome Extension support.",
   "license": "MIT",
   "repository": {

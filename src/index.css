@@ -474,7 +474,7 @@ input[type='color']::-webkit-color-swatch {
   transform: scale(1.14);
 }
 
-/* M3 Expressive Shape-Morphing Icon & Tonal Buttons */
+/* Unified Pro-Studio Icon & Tonal Buttons (Consistent 8px Geometry) */
 .fcp-icon-btn {
   position: relative;
   overflow: hidden;
@@ -482,10 +482,10 @@ input[type='color']::-webkit-color-swatch {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
-  min-width: 32px;
-  padding: 0 11px;
-  border-radius: var(--md-shape-full);
+  height: 30px;
+  min-width: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
@@ -493,11 +493,11 @@ input[type='color']::-webkit-color-swatch {
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.18s var(--md-spring-effects),
-    color 0.18s var(--md-spring-effects),
-    border-radius 0.34s var(--md-spring-fast-spatial),
-    transform 0.32s var(--md-spring-fast-spatial),
-    box-shadow 0.22s ease;
+  transition: background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.18s ease,
+    box-shadow 0.2s ease;
 }
 
 .fcp-icon-btn::after {
@@ -506,7 +506,7 @@ input[type='color']::-webkit-color-swatch {
   inset: 0;
   background: currentColor;
   opacity: 0;
-  transition: opacity 0.16s ease;
+  transition: opacity 0.14s ease;
   pointer-events: none;
 }
 
@@ -518,38 +518,37 @@ input[type='color']::-webkit-color-swatch {
   opacity: 0.08;
 }
 
-/* Smooth press feedback without sharp square snap */
 .fcp-icon-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .fcp-icon-btn:active::after {
   opacity: 0.14;
 }
 
-/* Active toggle keeps soft rounded pill shape */
 .fcp-icon-btn.active {
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  border-radius: var(--md-shape-full);
+  border-color: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
 }
 
 .fcp-icon-btn.primary {
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
   font-weight: 700;
-  padding: 0 16px;
-  border-radius: var(--md-shape-full);
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+  padding: 0 14px;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 
 .fcp-icon-btn.primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
 }
 
 .fcp-icon-btn.primary:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .fcp-icon-btn:disabled {
@@ -557,23 +556,23 @@ input[type='color']::-webkit-color-swatch {
   pointer-events: none;
 }
 
-/* M3 Expressive Connected Button Group */
+/* Unified Pro-Studio Segmented Control */
 .fcp-segmented {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--md-shape-full);
+  border-radius: 9px;
   background: var(--md-sys-color-surface-container-low);
   border: 1px solid var(--md-sys-color-outline-variant);
 }
 
 .fcp-segmented button {
-  height: 26px;
+  height: 24px;
   padding: 0 10px;
   border: none;
-  border-radius: 10px;
-  background: var(--md-sys-color-surface-container);
+  border-radius: 6px;
+  background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   font-family: var(--font-ui);
   font-size: 10.5px;
@@ -582,38 +581,22 @@ input[type='color']::-webkit-color-swatch {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: background-color 0.18s var(--md-spring-effects),
-    color 0.18s var(--md-spring-effects),
-    border-radius 0.28s var(--md-spring-default-spatial),
-    padding 0.28s var(--md-spring-default-spatial),
-    transform 0.22s var(--md-spring-default-spatial);
-}
-
-.fcp-segmented button:first-child {
-  border-top-left-radius: var(--md-shape-full);
-  border-bottom-left-radius: var(--md-shape-full);
-}
-
-.fcp-segmented button:last-child {
-  border-top-right-radius: var(--md-shape-full);
-  border-bottom-right-radius: var(--md-shape-full);
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.16s ease;
 }
 
 .fcp-segmented button:hover {
   color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-highest);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .fcp-segmented button:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
-/* Active segment uses restrained studio tonal surface (lets Viewer footage stay the hero) */
 .fcp-segmented button.active {
   background: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface);
-  border-radius: var(--md-shape-full);
-  padding: 0 12px;
+  border-radius: 6px;
   font-weight: 700;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
@@ -785,8 +768,8 @@ input[type='color']::-webkit-color-swatch {
 .fcp-input {
   background: var(--md-sys-color-surface-container-lowest);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-shape-full);
-  padding: 4px 12px;
+  border-radius: 8px;
+  padding: 4px 10px;
   height: 26px;
   font-size: 11px;
   color: var(--md-sys-color-on-surface);
@@ -802,8 +785,8 @@ input[type='color']::-webkit-color-swatch {
 .fcp-select {
   background: var(--md-sys-color-surface-container-highest);
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-shape-full);
-  padding: 2px 11px;
+  border-radius: 8px;
+  padding: 2px 10px;
   height: 26px;
   font-size: 10.5px;
   font-weight: 600;
@@ -1846,10 +1829,10 @@ input[type='color']::-webkit-color-swatch {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
+  width: 32px;
   height: 30px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   cursor: pointer;

@@ -149,7 +149,7 @@ export const TopToolbar: React.FC = () => {
                         color: 'var(--md-sys-color-on-surface-variant)',
                       }}
                     >
-                      v1.2.0
+                      v1.2.1
                     </span>
                   </div>
                   <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)', fontFamily: 'var(--font-mono)' }}>
@@ -302,9 +302,20 @@ export const TopToolbar: React.FC = () => {
 
         <button
           id="btn-toggle-libraries"
-          className={`fcp-icon-btn ${state.showLibrariesSidebar ? 'active' : ''}`}
-          title="Toggle Libraries Sidebar"
-          onClick={() => dispatch({ type: 'TOGGLE_PANEL', panel: 'libraries' })}
+          className={`fcp-icon-btn ${state.showBrowser && state.browserMode === 'libraries' && state.showLibrariesSidebar ? 'active' : ''}`}
+          title="Show/Hide Libraries Sidebar"
+          onClick={() => {
+            if (!state.showBrowser) {
+              dispatch({ type: 'TOGGLE_PANEL', panel: 'browser' });
+              dispatch({ type: 'SET_BROWSER_MODE', mode: 'libraries' });
+              if (!state.showLibrariesSidebar) dispatch({ type: 'TOGGLE_PANEL', panel: 'libraries' });
+            } else if (state.browserMode !== 'libraries') {
+              dispatch({ type: 'SET_BROWSER_MODE', mode: 'libraries' });
+              if (!state.showLibrariesSidebar) dispatch({ type: 'TOGGLE_PANEL', panel: 'libraries' });
+            } else {
+              dispatch({ type: 'TOGGLE_PANEL', panel: 'libraries' });
+            }
+          }}
         >
           <PanelLeft size={14} />
         </button>
@@ -391,8 +402,8 @@ export const TopToolbar: React.FC = () => {
             gap: 10,
             background: 'var(--md-sys-color-surface-container-low)',
             border: '1px solid var(--md-sys-color-outline-variant)',
-            borderRadius: 999,
-            padding: '4px 14px',
+            borderRadius: 8,
+            padding: '4px 12px',
             height: 28,
             cursor: 'pointer',
           }}

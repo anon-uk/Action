@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Action — Pro Magnetic Timeline Video Editor",
   "short_name": "Action",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minimum_chrome_version": "102",
   "description": "Edit videos, GIFs, and audio locally in Chrome with a Final Cut Pro-style Magnetic Timeline, Color Wheels, and MP4 export.",
   "permissions": ["contextMenus"],

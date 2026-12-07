@@ -18,6 +18,7 @@ import { useEditor } from '../store/editorStore';
 import { GENERATOR_PRESETS, TITLE_PRESETS } from '../utils/catalog';
 import { formatShortDuration } from '../utils/timecode';
 import { importLocalFile } from '../utils/demoMedia';
+import { PresetPreviewThumb } from './PresetPreviewThumb';
 import type { BrowserFilter, MediaAsset } from '../types/editor';
 
 export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
@@ -446,7 +447,7 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, color: '#a1a1a8', fontWeight: 600 }}>
               <Type size={13} color="#8b85d6" /> Titles (Double-click or Drag to Timeline)
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))', gap: 8, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))', gap: 8, marginBottom: 16 }}>
               {TITLE_PRESETS.map((tp) => (
                 <div
                   key={tp.id}
@@ -455,14 +456,9 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                   onDragStart={(e) => e.dataTransfer.setData('application/x-fcp-title', tp.id)}
                   onDoubleClick={() => dispatch({ type: 'ADD_TITLE_CLIP', presetId: tp.id })}
                 >
-                  <div
-                    className="fcp-effect-tile-preview"
-                    style={{ background: 'linear-gradient(135deg, #4b4682 0%, #262342 100%)' }}
-                  >
-                    Aa
-                  </div>
+                  <PresetPreviewThumb spec={{ kind: 'title', title: tp.defaults }} alt={tp.name} />
                   <div style={{ fontWeight: 600, fontSize: 10.5 }}>{tp.name}</div>
-                  <div style={{ fontSize: 9.5, color: '#8e8e93' }}>{tp.category}</div>
+                  <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{tp.category}</div>
                 </div>
               ))}
             </div>
@@ -470,7 +466,7 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, color: '#a1a1a8', fontWeight: 600 }}>
               <Sparkles size={13} color="#5ac8fa" /> Generators
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))', gap: 8 }}>
               {GENERATOR_PRESETS.map((gp) => (
                 <div
                   key={gp.id}
@@ -479,17 +475,12 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                   onDragStart={(e) => e.dataTransfer.setData('application/x-fcp-generator', gp.id)}
                   onDoubleClick={() => dispatch({ type: 'ADD_GENERATOR_CLIP', presetId: gp.id, lane: 0 })}
                 >
-                  <div
-                    className="fcp-effect-tile-preview"
-                    style={{
-                      background:
-                        gp.id === 'color-bars'
-                          ? 'linear-gradient(90deg, #c0c0c0 0 15%, #c0c000 15% 30%, #00c0c0 30% 45%, #00c000 45% 60%, #c000c0 60% 75%, #c00000 75% 90%, #0000c0 90%)'
-                          : `linear-gradient(135deg, ${gp.defaults.primaryColor}, ${gp.defaults.secondaryColor})`,
-                    }}
+                  <PresetPreviewThumb
+                    spec={{ kind: 'generator', presetId: gp.id, generator: gp.defaults }}
+                    alt={gp.name}
                   />
                   <div style={{ fontWeight: 600, fontSize: 10.5 }}>{gp.name}</div>
-                  <div style={{ fontSize: 9.5, color: '#8e8e93' }}>{gp.category}</div>
+                  <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{gp.category}</div>
                 </div>
               ))}
             </div>

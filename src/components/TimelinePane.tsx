@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowRightToLine,
@@ -25,6 +25,7 @@ import {
 import { useEditor } from '../store/editorStore';
 import { WaveformCanvas } from './WaveformCanvas';
 import { ProSlider } from './ProSlider';
+import { PresetPreviewThumb } from './PresetPreviewThumb';
 import { EFFECTS_CATALOG, TRANSITIONS_CATALOG } from '../utils/catalog';
 import { getProjectDuration } from '../engine/exporter';
 import { transcribeTimelineToCaptions, type TranscribeProgress } from '../engine/transcriber';
@@ -55,6 +56,17 @@ export const TimelinePane: React.FC = () => {
   const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; clip: TimelineClip } | null>(null);
+  const [viewportW, setViewportW] = useState<number>(1800);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const sync = () => setViewportW(Math.max(800, el.clientWidth));
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const activeToolDef = TOOLS.find((t) => t.id === state.activeTool) || TOOLS[0];
 
@@ -64,8 +76,9 @@ export const TimelinePane: React.FC = () => {
   const laneGap = 12;
 
   const projectDuration = getProjectDuration(activeProject);
-  const totalSeconds = Math.max(30, Math.ceil(projectDuration + 12));
-  const timelineWidth = Math.max(1000, Math.round(totalSeconds * pxPerSec));
+  const minVisibleSec = Math.ceil(viewportW / Math.max(10, pxPerSec)) + 2;
+  const totalSeconds = Math.max(30, Math.ceil(projectDuration + 12), minVisibleSec);
+  const timelineWidth = Math.max(viewportW, Math.round(totalSeconds * pxPerSec));
 
   const primaryClips = useMemo(
     () => activeProject.clips.filter((c) => c.lane === 0).sort((a, b) => a.startTime - b.startTime),
@@ -989,7 +1002,29 @@ export const TimelinePane: React.FC = () => {
             onMouseDown={handleCanvasMouseDown}
           >
             {/* Primary Storyline Magnetic Rail */}
-            <div className="fcp-storyline-rail" style={{ top: primaryTop - 4, height: clipH + 8 }} />
+            <div
+              className="fcp-storyline-rail"
+              style={{
+                top: primaryTop - 4,
+                height: clipH + 8,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {activeProject.clips.length === 0 && (
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    color: 'var(--fcp-text-muted)',
+                    pointerEvents: 'none',
+                    letterSpacing: '0.01em',
+                  }}
+                >
+                  Drag media here or double-click a clip in Browser to start editing
+                </span>
+              )}
+            </div>
 
             {/* Live Magnetic Reorder Insertion Beam */}
             {magneticInsertTime !== null && (
@@ -1540,7 +1575,7 @@ export const TimelinePane: React.FC = () => {
                       if (targetId) dispatch({ type: 'ADD_EFFECT', clipId: targetId, effectType: fx.type });
                     }}
                   >
-                    <div className="fcp-effect-tile-preview">{fx.category}</div>
+                    <PresetPreviewThumb spec={{ kind: 'effect', effectType: fx.type }} alt={fx.name} />
                     <div style={{ fontWeight: 600, fontSize: 10.5 }}>{fx.name}</div>
                     <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{fx.description}</div>
                   </div>
@@ -1556,12 +1591,7 @@ export const TimelinePane: React.FC = () => {
                     onDragStart={(e) => e.dataTransfer.setData('application/x-fcp-transition', tr.type)}
                     onDoubleClick={() => dispatch({ type: 'ADD_TRANSITION', transitionType: tr.type })}
                   >
-                    <div
-                      className="fcp-effect-tile-preview"
-                      style={{ background: 'linear-gradient(135deg, #3c4c63 0%, #202836 100%)' }}
-                    >
-                      A ⇄ B
-                    </div>
+                    <PresetPreviewThumb spec={{ kind: 'transition', transitionType: tr.type }} alt={tr.name} />
                     <div style={{ fontWeight: 600, fontSize: 10.5 }}>{tr.name}</div>
                     <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{tr.description}</div>
                   </div>
