@@ -12,7 +12,7 @@
     "https://www.googleapis.com/upload/drive/*"
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self';"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
   "action": {
     "default_title": "Launch Action Video Editor",

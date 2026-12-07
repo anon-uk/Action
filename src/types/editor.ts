@@ -1,4 +1,4 @@
-export type MediaKind = 'video' | 'audio' | 'image' | 'title' | 'generator' | 'gap';
+export type MediaKind = 'video' | 'audio' | 'image' | 'title' | 'generator' | 'gap' | 'compound';
 
 export type RatingState = 'none' | 'favorite' | 'rejected';
 
@@ -16,9 +16,12 @@ export type ViewerOverlayMode = 'none' | 'transform' | 'crop';
 
 export type BlendMode = 'source-over' | 'screen' | 'multiply' | 'overlay' | 'lighten' | 'darken';
 
+export type KeyframeEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+
 export interface Keyframe {
   time: number; // local offset in seconds from clip start (0..duration)
   value: number;
+  easing?: KeyframeEasing;
 }
 
 export interface ClipTransform {
@@ -52,6 +55,20 @@ export interface ColorWheelValue {
   luma: number; // -1..1
 }
 
+export interface ColorCurves {
+  luma: [number, number][];
+  r: [number, number][];
+  g: [number, number][];
+  b: [number, number][];
+}
+
+export interface CubeLutData {
+  name: string;
+  size: number;
+  data: number[]; // flattened RGB floats (size^3 * 3)
+  intensity: number; // 0..100
+}
+
 export interface ClipColorGrade {
   enabled: boolean;
   exposure: number; // -100..100
@@ -62,6 +79,23 @@ export interface ClipColorGrade {
   shadows: ColorWheelValue;
   midtones: ColorWheelValue;
   highlights: ColorWheelValue;
+  curves?: ColorCurves;
+  lut?: CubeLutData | null;
+}
+
+export interface ClipAudioEq {
+  enabled: boolean;
+  highPassHz: number; // 0 (off) or 20..300 Hz
+  lowGainDb: number; // -12..+12
+  midGainDb: number; // -12..+12
+  highGainDb: number; // -12..+12
+}
+
+export interface ClipAudioCompressor {
+  enabled: boolean;
+  thresholdDb: number; // -40..0
+  ratio: number; // 1..12
+  makeupDb: number; // 0..18
 }
 
 export interface ClipAudioSettings {
@@ -70,6 +104,8 @@ export interface ClipAudioSettings {
   fadeIn: number; // seconds
   fadeOut: number; // seconds
   muted: boolean;
+  eq?: ClipAudioEq;
+  compressor?: ClipAudioCompressor;
 }
 
 export interface TitleSettings {
@@ -159,6 +195,8 @@ export interface MediaAsset {
   rangeIn?: number;
   rangeOut?: number;
   notes?: string;
+  /** True when the original File blob is persisted in IndexedDB */
+  persisted?: boolean;
   createdAt: number;
 }
 
@@ -197,6 +235,22 @@ export interface TimelineClip {
   effects: ClipEffect[];
   title?: TitleSettings;
   generator?: GeneratorSettings;
+  /** For Compound Clips (kind === 'compound'): original constituent clips (offsets relative to compound start) */
+  nestedClips?: TimelineClip[];
+}
+
+export interface CaptionCue {
+  id: string;
+  startTime: number; // project timeline seconds
+  endTime: number;
+  text: string;
+}
+
+export interface CaptionStyle {
+  fontSize: number; // px at 1080p
+  color: string;
+  bgOpacity: number; // 0..100
+  yPosition: number; // % from top (50..95)
 }
 
 export type ScopeMode = 'waveform' | 'parade' | 'vectorscope';
@@ -217,6 +271,8 @@ export interface FcpProject {
   clips: TimelineClip[];
   transitions: TimelineTransition[];
   markers: TimelineMarker[];
+  captions?: CaptionCue[];
+  captionStyle?: CaptionStyle;
 }
 
 export interface FcpLibrary {
@@ -243,6 +299,7 @@ export type PlaybackQuality = 'quality' | 'performance';
 export type ViewerBackground = 'black' | 'slate' | 'checkerboard';
 export type ViewerGridOverlay = 'none' | 'thirds' | 'crosshair' | 'golden';
 export type LoudnessTarget = 'none' | 'web-14' | 'ebu-23' | 'atsc-24';
+export type WhisperModelTier = 'tiny' | 'base' | 'small';
 
 export interface EditorSettings {
   theme: ThemeSeed;
@@ -266,7 +323,7 @@ export interface EditorSettings {
   undoDepth: 20 | 50 | 100;
   autoSaveEnabled: boolean;
   autoSaveIntervalSec: 2 | 30 | 60;
-  // Audio & Mixing
+  // Audio & Mixing + On-Device AI
   defaultFps: 24 | 30 | 60;
   audioSampleRate: 44100 | 48000 | 96000;
   loudnessTarget: LoudnessTarget;
@@ -274,6 +331,7 @@ export interface EditorSettings {
   showWaveformClipping: boolean;
   audioReferenceDb: 0 | -6 | -12;
   defaultAudioFade: number; // seconds
+  whisperModel: WhisperModelTier;
   // Export & Delivery
   defaultExportWidth: number;
   defaultExportHeight: number;
@@ -309,6 +367,7 @@ export function createDefaultSettings(): EditorSettings {
     showWaveformClipping: true,
     audioReferenceDb: 0,
     defaultAudioFade: 0.05,
+    whisperModel: 'base',
     defaultExportWidth: 1920,
     defaultExportHeight: 1080,
     defaultExportFormat: 'mp4',
@@ -377,6 +436,10 @@ export interface EditorState {
   viewerOverlay: ViewerOverlayMode;
   viewerZoom: 'fit' | '50' | '100' | '200';
   showSafeZones: boolean;
+  splitCompareEnabled: boolean;
+  splitCompareX: number; // 0..1 normalized horizontal split
+  expandedAnimationClipIds: string[];
+  selectedCaptionId: string | null;
 
   // Modals & background tasks
   showShareModal: boolean;
@@ -388,6 +451,55 @@ export interface EditorState {
   // History
   past: FcpProject[];
   future: FcpProject[];
+}
+
+export function createDefaultCaptionStyle(): CaptionStyle {
+  return {
+    fontSize: 42,
+    color: '#ffffff',
+    bgOpacity: 72,
+    yPosition: 86,
+  };
+}
+
+export function createDefaultCurves(): ColorCurves {
+  return {
+    luma: [
+      [0, 0],
+      [1, 1],
+    ],
+    r: [
+      [0, 0],
+      [1, 1],
+    ],
+    g: [
+      [0, 0],
+      [1, 1],
+    ],
+    b: [
+      [0, 0],
+      [1, 1],
+    ],
+  };
+}
+
+export function createDefaultAudioEq(): ClipAudioEq {
+  return {
+    enabled: false,
+    highPassHz: 0,
+    lowGainDb: 0,
+    midGainDb: 0,
+    highGainDb: 0,
+  };
+}
+
+export function createDefaultAudioCompressor(): ClipAudioCompressor {
+  return {
+    enabled: false,
+    thresholdDb: -18,
+    ratio: 3,
+    makeupDb: 0,
+  };
 }
 
 export function createDefaultTransform(): ClipTransform {
@@ -419,6 +531,8 @@ export function createDefaultColorGrade(): ClipColorGrade {
     shadows: { x: 0, y: 0, luma: 0 },
     midtones: { x: 0, y: 0, luma: 0 },
     highlights: { x: 0, y: 0, luma: 0 },
+    curves: createDefaultCurves(),
+    lut: null,
   };
 }
 
@@ -429,5 +543,7 @@ export function createDefaultAudioSettings(): ClipAudioSettings {
     fadeIn: 0,
     fadeOut: 0,
     muted: false,
+    eq: createDefaultAudioEq(),
+    compressor: createDefaultAudioCompressor(),
   };
 }

@@ -175,6 +175,12 @@ const EditorWorkspace: React.FC = () => {
           dispatch({ type: 'SET_SETTINGS_MODAL', open: !state.showSettingsModal });
           return;
         }
+        if (key === 'g' && e.shiftKey && state.selectedClipIds[0]) {
+          e.preventDefault();
+          dispatch({ type: 'BREAK_APART_COMPOUND_CLIP', clipId: state.selectedClipIds[0] });
+          showToast('Broke Apart Compound Clip (⇧⌘G)');
+          return;
+        }
         if (key === '=' || key === '+') {
           e.preventDefault();
           dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom * 1.25 });
@@ -188,7 +194,27 @@ const EditorWorkspace: React.FC = () => {
         return;
       }
 
-      // Option/Alt shortcuts: ⌥[ Trim Start to Playhead, ⌥] Trim End to Playhead
+      // Control shortcuts (⌃V Video Animation, ⌃' Next Marker, ⌃; Prev Marker)
+      if (e.ctrlKey && !e.metaKey) {
+        if (key === 'v' && state.selectedClipIds[0]) {
+          e.preventDefault();
+          dispatch({ type: 'TOGGLE_CLIP_ANIMATION', clipId: state.selectedClipIds[0] });
+          showToast('Toggled Video Animation (⌃V)');
+          return;
+        }
+        if (e.code === 'Quote') {
+          e.preventDefault();
+          dispatch({ type: 'JUMP_MARKER', direction: 'next' });
+          return;
+        }
+        if (e.code === 'Semicolon') {
+          e.preventDefault();
+          dispatch({ type: 'JUMP_MARKER', direction: 'prev' });
+          return;
+        }
+      }
+
+      // Option/Alt shortcuts: ⌥[ Trim Start, ⌥] Trim End, ⌥G New Compound Clip
       if (e.altKey) {
         if (e.code === 'BracketLeft') {
           e.preventDefault();
@@ -200,6 +226,12 @@ const EditorWorkspace: React.FC = () => {
           e.preventDefault();
           dispatch({ type: 'TRIM_TO_PLAYHEAD', edge: 'end' });
           showToast('Trimmed End to Playhead (⌥])');
+          return;
+        }
+        if (e.code === 'KeyG' && state.selectedClipIds.length > 0) {
+          e.preventDefault();
+          dispatch({ type: 'CREATE_COMPOUND_CLIP' });
+          showToast('Created Compound Clip (⌥G)');
           return;
         }
       }

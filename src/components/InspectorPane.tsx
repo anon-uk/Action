@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Diamond,
   Film,
@@ -7,16 +7,23 @@ import {
   RotateCcw,
   Trash2,
   Type,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { NumericInput } from './NumericInput';
 import { ProSlider } from './ProSlider';
+import { CurvesEditor } from './CurvesEditor';
+import { parseCubeLut } from '../engine/lutParser';
 import {
+  createDefaultAudioCompressor,
+  createDefaultAudioEq,
   createDefaultAudioSettings,
+  createDefaultCaptionStyle,
   createDefaultColorGrade,
   createDefaultCrop,
+  createDefaultCurves,
   createDefaultTransform,
   type BlendMode,
   type ColorWheelValue,
@@ -91,10 +98,16 @@ const ColorWheel: React.FC<ColorWheelProps> = ({ label, value, onChange }) => {
 
 export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
   const { state, dispatch, activeProject, selectedClip } = useEditor();
+  const lutInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedTransition = state.selectedTransitionId
     ? activeProject.transitions.find((t) => t.id === state.selectedTransitionId) || null
     : null;
+
+  const selectedCaption = state.selectedCaptionId
+    ? (activeProject.captions || []).find((c) => c.id === state.selectedCaptionId) || null
+    : null;
+  const captionStyle = activeProject.captionStyle || createDefaultCaptionStyle();
 
   const localTime = selectedClip
     ? clamp(state.playhead - selectedClip.startTime, 0, selectedClip.duration)
@@ -136,6 +149,126 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
 
       {/* Body */}
       <div className="fcp-inspector-body">
+        {selectedCaption && (
+          <div className="fcp-insp-section" style={{ marginBottom: 10 }}>
+            <div className="fcp-insp-section-header">
+              <span>Caption Cue</span>
+              <button
+                className="fcp-icon-btn"
+                style={{ height: 22, minWidth: 22, color: '#ff7b7b' }}
+                title="Delete Caption"
+                onClick={() => dispatch({ type: 'DELETE_CAPTION', captionId: selectedCaption.id })}
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+            <textarea
+              className="fcp-input"
+              rows={2}
+              style={{ width: '100%', padding: '6px 8px', resize: 'vertical', marginBottom: 8 }}
+              value={selectedCaption.text}
+              onChange={(e) =>
+                dispatch({
+                  type: 'UPDATE_CAPTION',
+                  captionId: selectedCaption.id,
+                  patch: { text: e.target.value },
+                })
+              }
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span className="fcp-insp-label">Start</span>
+                <NumericInput
+                  value={selectedCaption.startTime}
+                  min={0}
+                  max={Math.max(0, selectedCaption.endTime - 0.25)}
+                  step={0.1}
+                  decimals={2}
+                  suffix="s"
+                  ariaLabel="Caption Start"
+                  onChange={(startTime) =>
+                    dispatch({ type: 'UPDATE_CAPTION', captionId: selectedCaption.id, patch: { startTime } })
+                  }
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span className="fcp-insp-label">End</span>
+                <NumericInput
+                  value={selectedCaption.endTime}
+                  min={selectedCaption.startTime + 0.25}
+                  max={3600}
+                  step={0.1}
+                  decimals={2}
+                  suffix="s"
+                  ariaLabel="Caption End"
+                  onChange={(endTime) =>
+                    dispatch({ type: 'UPDATE_CAPTION', captionId: selectedCaption.id, patch: { endTime } })
+                  }
+                />
+              </div>
+            </div>
+            <div className="fcp-insp-row">
+              <span className="fcp-insp-label">Size</span>
+              <ProSlider
+                min={22}
+                max={84}
+                defaultValue={42}
+                ariaLabel="Caption Size"
+                value={captionStyle.fontSize}
+                onChange={(fontSize) => dispatch({ type: 'UPDATE_CAPTION_STYLE', patch: { fontSize } })}
+              />
+              <NumericInput
+                value={captionStyle.fontSize}
+                min={22}
+                max={84}
+                suffix="px"
+                ariaLabel="Caption Size"
+                onChange={(fontSize) => dispatch({ type: 'UPDATE_CAPTION_STYLE', patch: { fontSize } })}
+              />
+              <span />
+            </div>
+            <div className="fcp-insp-row">
+              <span className="fcp-insp-label">Matte</span>
+              <ProSlider
+                min={0}
+                max={100}
+                defaultValue={72}
+                ariaLabel="Caption Background Opacity"
+                value={captionStyle.bgOpacity}
+                onChange={(bgOpacity) => dispatch({ type: 'UPDATE_CAPTION_STYLE', patch: { bgOpacity } })}
+              />
+              <NumericInput
+                value={captionStyle.bgOpacity}
+                min={0}
+                max={100}
+                suffix="%"
+                ariaLabel="Caption Background Opacity"
+                onChange={(bgOpacity) => dispatch({ type: 'UPDATE_CAPTION_STYLE', patch: { bgOpacity } })}
+              />
+              <span />
+            </div>
+            <div className="fcp-insp-row">
+              <span className="fcp-insp-label">Y Pos</span>
+              <ProSlider
+                min={15}
+                max={94}
+                defaultValue={86}
+                ariaLabel="Caption Vertical Position"
+                value={captionStyle.yPosition}
+                onChange={(yPosition) => dispatch({ type: 'UPDATE_CAPTION_STYLE', patch: { yPosition } })}
+              />
+              <NumericInput
+                value={captionStyle.yPosition}
+                min={15}
+                max={94}
+                suffix="%"
+                ariaLabel="Caption Vertical Position"
+                onChange={(yPosition) => dispatch({ type: 'UPDATE_CAPTION_STYLE', patch: { yPosition } })}
+              />
+              <span />
+            </div>
+          </div>
+        )}
         {selectedTransition ? (
           <div className="fcp-insp-section">
             <div className="fcp-insp-section-header">
@@ -823,6 +956,118 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                       <span />
                     </div>
                   ))}
+
+                  {/* RGB / Luma Curves (Phase 5) */}
+                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--md-sys-color-outline-variant)' }}>
+                    <div className="fcp-insp-section-header" style={{ marginBottom: 6 }}>
+                      <span>RGB / Luma Curves</span>
+                    </div>
+                    <CurvesEditor
+                      curves={selectedClip.color.curves || createDefaultCurves()}
+                      onChange={(curves) =>
+                        dispatch({
+                          type: 'UPDATE_CLIP_COLOR',
+                          clipId: selectedClip.id,
+                          patch: { curves },
+                        })
+                      }
+                    />
+                  </div>
+
+                  {/* 3D .cube LUT Importer (Phase 5) */}
+                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--md-sys-color-outline-variant)' }}>
+                    <div className="fcp-insp-section-header" style={{ marginBottom: 6 }}>
+                      <span>3D LUT (.cube)</span>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          className="fcp-icon-btn"
+                          style={{ height: 22, fontSize: 10, padding: '0 8px' }}
+                          onClick={() => lutInputRef.current?.click()}
+                        >
+                          <Upload size={11} /> Load .cube
+                        </button>
+                        {selectedClip.color.lut && (
+                          <button
+                            className="fcp-icon-btn"
+                            style={{ height: 22, minWidth: 22, color: '#ff7b7b' }}
+                            title="Remove LUT"
+                            onClick={() =>
+                              dispatch({
+                                type: 'UPDATE_CLIP_COLOR',
+                                clipId: selectedClip.id,
+                                patch: { lut: null },
+                              })
+                            }
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      ref={lutInputRef}
+                      type="file"
+                      accept=".cube,text/plain"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        const text = await file.text();
+                        const parsed = parseCubeLut(text, file.name);
+                        if (parsed) {
+                          dispatch({
+                            type: 'UPDATE_CLIP_COLOR',
+                            clipId: selectedClip.id,
+                            patch: { lut: parsed },
+                          });
+                        }
+                      }}
+                    />
+                    {selectedClip.color.lut ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ fontSize: 10.5, color: 'var(--md-sys-color-primary)', fontFamily: 'var(--font-mono)' }}>
+                          {selectedClip.color.lut.name} ({selectedClip.color.lut.size}³)
+                        </div>
+                        <div className="fcp-insp-row">
+                          <span className="fcp-insp-label">Mix</span>
+                          <ProSlider
+                            min={0}
+                            max={100}
+                            defaultValue={100}
+                            ariaLabel="LUT Mix"
+                            value={selectedClip.color.lut.intensity}
+                            onChange={(intensity) =>
+                              dispatch({
+                                type: 'UPDATE_CLIP_COLOR',
+                                clipId: selectedClip.id,
+                                patch: { lut: { ...selectedClip.color.lut!, intensity } },
+                              })
+                            }
+                          />
+                          <NumericInput
+                            value={selectedClip.color.lut.intensity}
+                            min={0}
+                            max={100}
+                            suffix="%"
+                            ariaLabel="LUT Mix"
+                            onChange={(intensity) =>
+                              dispatch({
+                                type: 'UPDATE_CLIP_COLOR',
+                                clipId: selectedClip.id,
+                                patch: { lut: { ...selectedClip.color.lut!, intensity } },
+                              })
+                            }
+                          />
+                          <span />
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
+                        No LUT loaded. Import any standard DaVinci / Adobe .cube 3D LUT.
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1001,6 +1246,111 @@ export const InspectorPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                     />
                     <span />
                   </div>
+
+                  {/* 3-Band EQ & High-Pass Filter (Phase 2) */}
+                  {(() => {
+                    const eq = selectedClip.audio.eq || createDefaultAudioEq();
+                    const comp = selectedClip.audio.compressor || createDefaultAudioCompressor();
+                    const updateEq = (patch: Partial<typeof eq>) =>
+                      dispatch({
+                        type: 'UPDATE_CLIP_AUDIO',
+                        clipId: selectedClip.id,
+                        patch: { eq: { ...eq, ...patch } },
+                      });
+                    const updateComp = (patch: Partial<typeof comp>) =>
+                      dispatch({
+                        type: 'UPDATE_CLIP_AUDIO',
+                        clipId: selectedClip.id,
+                        patch: { compressor: { ...comp, ...patch } },
+                      });
+                    return (
+                      <>
+                        <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--md-sys-color-outline-variant)' }}>
+                          <div className="fcp-insp-section-header">
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={eq.enabled}
+                                onChange={(e) => updateEq({ enabled: e.target.checked })}
+                              />
+                              3-Band EQ & High-Pass
+                            </label>
+                            <button
+                              className="fcp-icon-btn"
+                              style={{ height: 20, minWidth: 20 }}
+                              title="Reset EQ"
+                              onClick={() => updateEq(createDefaultAudioEq())}
+                            >
+                              <RotateCcw size={10} />
+                            </button>
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">HPF</span>
+                            <ProSlider min={0} max={300} step={5} defaultValue={0} ariaLabel="High-Pass Filter Hz" value={eq.highPassHz} onChange={(highPassHz) => updateEq({ highPassHz, enabled: true })} />
+                            <NumericInput value={eq.highPassHz} min={0} max={300} step={5} suffix="Hz" ariaLabel="High-Pass Filter Hz" onChange={(highPassHz) => updateEq({ highPassHz, enabled: true })} />
+                            <span />
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">Low</span>
+                            <ProSlider min={-12} max={12} step={0.5} defaultValue={0} ariaLabel="Low EQ dB" value={eq.lowGainDb} onChange={(lowGainDb) => updateEq({ lowGainDb, enabled: true })} />
+                            <NumericInput value={eq.lowGainDb} min={-12} max={12} step={0.5} decimals={1} suffix="dB" ariaLabel="Low EQ dB" onChange={(lowGainDb) => updateEq({ lowGainDb, enabled: true })} />
+                            <span />
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">Mid</span>
+                            <ProSlider min={-12} max={12} step={0.5} defaultValue={0} ariaLabel="Mid EQ dB" value={eq.midGainDb} onChange={(midGainDb) => updateEq({ midGainDb, enabled: true })} />
+                            <NumericInput value={eq.midGainDb} min={-12} max={12} step={0.5} decimals={1} suffix="dB" ariaLabel="Mid EQ dB" onChange={(midGainDb) => updateEq({ midGainDb, enabled: true })} />
+                            <span />
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">High</span>
+                            <ProSlider min={-12} max={12} step={0.5} defaultValue={0} ariaLabel="High EQ dB" value={eq.highGainDb} onChange={(highGainDb) => updateEq({ highGainDb, enabled: true })} />
+                            <NumericInput value={eq.highGainDb} min={-12} max={12} step={0.5} decimals={1} suffix="dB" ariaLabel="High EQ dB" onChange={(highGainDb) => updateEq({ highGainDb, enabled: true })} />
+                            <span />
+                          </div>
+                        </div>
+
+                        <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--md-sys-color-outline-variant)' }}>
+                          <div className="fcp-insp-section-header">
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={comp.enabled}
+                                onChange={(e) => updateComp({ enabled: e.target.checked })}
+                              />
+                              Vocal Compressor
+                            </label>
+                            <button
+                              className="fcp-icon-btn"
+                              style={{ height: 20, minWidth: 20 }}
+                              title="Reset Compressor"
+                              onClick={() => updateComp(createDefaultAudioCompressor())}
+                            >
+                              <RotateCcw size={10} />
+                            </button>
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">Thresh</span>
+                            <ProSlider min={-40} max={0} step={1} defaultValue={-18} ariaLabel="Compressor Threshold" value={comp.thresholdDb} onChange={(thresholdDb) => updateComp({ thresholdDb, enabled: true })} />
+                            <NumericInput value={comp.thresholdDb} min={-40} max={0} suffix="dB" ariaLabel="Compressor Threshold" onChange={(thresholdDb) => updateComp({ thresholdDb, enabled: true })} />
+                            <span />
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">Ratio</span>
+                            <ProSlider min={1} max={12} step={0.5} defaultValue={3} ariaLabel="Compressor Ratio" value={comp.ratio} onChange={(ratio) => updateComp({ ratio, enabled: true })} />
+                            <NumericInput value={comp.ratio} min={1} max={12} step={0.5} decimals={1} suffix=":1" ariaLabel="Compressor Ratio" onChange={(ratio) => updateComp({ ratio, enabled: true })} />
+                            <span />
+                          </div>
+                          <div className="fcp-insp-row">
+                            <span className="fcp-insp-label">Makeup</span>
+                            <ProSlider min={0} max={18} step={0.5} defaultValue={0} ariaLabel="Compressor Makeup Gain" value={comp.makeupDb} onChange={(makeupDb) => updateComp({ makeupDb, enabled: true })} />
+                            <NumericInput value={comp.makeupDb} min={0} max={18} step={0.5} decimals={1} suffix="dB" ariaLabel="Compressor Makeup Gain" onChange={(makeupDb) => updateComp({ makeupDb, enabled: true })} />
+                            <span />
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 

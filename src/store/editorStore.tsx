@@ -3,6 +3,8 @@ import type {
   BrowserFilter,
   BrowserMode,
   BrowserViewStyle,
+  CaptionCue,
+  CaptionStyle,
   ClipAudioSettings,
   ClipColorGrade,
   ClipCrop,
@@ -13,6 +15,7 @@ import type {
   FcpProject,
   GeneratorSettings,
   InspectorTab,
+  KeyframeEasing,
   MediaAsset,
   RatingState,
   ScopeMode,
@@ -26,6 +29,7 @@ import type {
 } from '../types/editor';
 import {
   createDefaultAudioSettings,
+  createDefaultCaptionStyle,
   createDefaultColorGrade,
   createDefaultCrop,
   createDefaultSettings,
@@ -34,6 +38,7 @@ import {
 import { createDemoAssets } from '../utils/demoMedia';
 import { EFFECTS_CATALOG, TITLE_PRESETS, TRANSITIONS_CATALOG } from '../utils/catalog';
 import { clamp, snapToFrame, uid } from '../utils/timecode';
+import { loadMediaBlob } from '../engine/mediaStore';
 
 /**
  * Recomputes Magnetic Primary Storyline positions (lane === 0) so clips are
@@ -287,6 +292,10 @@ function createInitialState(): EditorState {
     viewerOverlay: 'none',
     viewerZoom: 'fit',
     showSafeZones: false,
+    splitCompareEnabled: false,
+    splitCompareX: 0.5,
+    expandedAnimationClipIds: [],
+    selectedCaptionId: null,
 
     showShareModal: false,
     showShortcutsModal: false,
@@ -300,10 +309,39 @@ function createInitialState(): EditorState {
 
 export type EditorAction =
   | { type: 'PUSH_HISTORY' }
+  | { type: 'HYDRATE_PERSISTED_ASSETS'; assets: MediaAsset[] }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<EditorSettings> }
   | { type: 'SET_SETTINGS_MODAL'; open: boolean; tab?: string }
   | { type: 'UPDATE_PROJECT_PROPERTIES'; patch: Partial<Pick<FcpProject, 'name' | 'width' | 'height' | 'fps'>> }
   | { type: 'APPLY_WORKSPACE_PRESET'; preset: 'editing' | 'color' | 'focus' }
+  | { type: 'TOGGLE_SPLIT_COMPARE' }
+  | { type: 'SET_SPLIT_COMPARE_X'; x: number }
+  | { type: 'TOGGLE_CLIP_ANIMATION'; clipId: string }
+  | {
+      type: 'UPDATE_KEYFRAME';
+      clipId: string;
+      prop: 'x' | 'y' | 'scale' | 'rotation' | 'opacity';
+      index: number;
+      patch: { time?: number; value?: number; easing?: KeyframeEasing };
+    }
+  | {
+      type: 'DELETE_KEYFRAME';
+      clipId: string;
+      prop: 'x' | 'y' | 'scale' | 'rotation' | 'opacity';
+      index: number;
+    }
+  | { type: 'ADD_CAPTION'; cue?: Partial<CaptionCue> }
+  | { type: 'UPDATE_CAPTION'; captionId: string; patch: Partial<CaptionCue> }
+  | { type: 'DELETE_CAPTION'; captionId: string }
+  | { type: 'IMPORT_CAPTIONS'; cues: CaptionCue[]; replace?: boolean }
+  | { type: 'SELECT_CAPTION'; captionId: string | null }
+  | { type: 'UPDATE_CAPTION_STYLE'; patch: Partial<CaptionStyle> }
+  | { type: 'CREATE_COMPOUND_CLIP'; clipIds?: string[]; name?: string }
+  | { type: 'BREAK_APART_COMPOUND_CLIP'; clipId: string }
+  | { type: 'ROLL_EDIT'; leftClipId: string; rightClipId: string; deltaSec: number }
+  | { type: 'SLIP_EDIT'; clipId: string; deltaSec: number }
+  | { type: 'UPDATE_MARKER'; markerId: string; patch: Partial<TimelineMarker> }
+  | { type: 'JUMP_MARKER'; direction: 'next' | 'prev' }
   | { type: 'RESET_DEMO_PROJECT' }
   | { type: 'SET_PLAYHEAD'; time: number }
   | { type: 'SET_PLAYING'; isPlaying: boolean; rate?: number }
@@ -1807,6 +1845,340 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
     }
 
+    case 'HYDRATE_PERSISTED_ASSETS': {
+      const existingIds = new Set(state.assets.map((a) => a.id));
+      const merged = [
+        ...state.assets.map((a) => {
+          const replacement = action.assets.find((r) => r.id === a.id);
+          return replacement ? { ...a, srcUrl: replacement.srcUrl } : a;
+        }),
+        ...action.assets.filter((a) => !existingIds.has(a.id)),
+      ];
+      return { ...state, assets: merged };
+    }
+
+    case 'TOGGLE_SPLIT_COMPARE':
+      return { ...state, splitCompareEnabled: !state.splitCompareEnabled };
+
+    case 'SET_SPLIT_COMPARE_X':
+      return { ...state, splitCompareX: clamp(action.x, 0.05, 0.95) };
+
+    case 'TOGGLE_CLIP_ANIMATION': {
+      const exists = state.expandedAnimationClipIds.includes(action.clipId);
+      return {
+        ...state,
+        expandedAnimationClipIds: exists
+          ? state.expandedAnimationClipIds.filter((id) => id !== action.clipId)
+          : [...state.expandedAnimationClipIds, action.clipId],
+      };
+    }
+
+    case 'UPDATE_KEYFRAME': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        clips: proj.clips.map((c) => {
+          if (c.id !== action.clipId) return c;
+          const list = [...(c.transform.keyframes[action.prop] || [])];
+          if (!list[action.index]) return c;
+          const next = {
+            ...list[action.index],
+            ...action.patch,
+          };
+          if (next.time !== undefined) {
+            next.time = clamp(next.time, 0, c.duration);
+          }
+          list[action.index] = next;
+          list.sort((a, b) => a.time - b.time);
+          return {
+            ...c,
+            transform: {
+              ...c.transform,
+              keyframes: { ...c.transform.keyframes, [action.prop]: list },
+            },
+          };
+        }),
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'DELETE_KEYFRAME': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        clips: proj.clips.map((c) => {
+          if (c.id !== action.clipId) return c;
+          const list = [...(c.transform.keyframes[action.prop] || [])];
+          list.splice(action.index, 1);
+          return {
+            ...c,
+            transform: {
+              ...c.transform,
+              keyframes: { ...c.transform.keyframes, [action.prop]: list },
+            },
+          };
+        }),
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'ADD_CAPTION': {
+      const proj = getActiveProject(state);
+      const startTime = Number((action.cue?.startTime ?? state.playhead).toFixed(2));
+      const endTime = Number(Math.max(startTime + 0.4, action.cue?.endTime ?? startTime + 3.0).toFixed(2));
+      const cue: CaptionCue = {
+        id: action.cue?.id || uid('cap'),
+        startTime,
+        endTime,
+        text: action.cue?.text || 'New Caption',
+      };
+      const updated: FcpProject = {
+        ...proj,
+        captions: [...(proj.captions || []), cue].sort((a, b) => a.startTime - b.startTime),
+        captionStyle: proj.captionStyle || createDefaultCaptionStyle(),
+      };
+      return {
+        ...state,
+        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
+        future: [],
+        selectedCaptionId: cue.id,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'UPDATE_CAPTION': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        captions: (proj.captions || [])
+          .map((c) => {
+            if (c.id !== action.captionId) return c;
+            const startTime = Math.max(0, action.patch.startTime ?? c.startTime);
+            const endTime = Math.max(startTime + 0.25, action.patch.endTime ?? c.endTime);
+            return { ...c, ...action.patch, startTime, endTime };
+          })
+          .sort((a, b) => a.startTime - b.startTime),
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'DELETE_CAPTION': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        captions: (proj.captions || []).filter((c) => c.id !== action.captionId),
+      };
+      return {
+        ...state,
+        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
+        future: [],
+        selectedCaptionId: state.selectedCaptionId === action.captionId ? null : state.selectedCaptionId,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'IMPORT_CAPTIONS': {
+      const proj = getActiveProject(state);
+      const existing = action.replace ? [] : proj.captions || [];
+      const merged = [...existing, ...action.cues].sort((a, b) => a.startTime - b.startTime);
+      const updated: FcpProject = {
+        ...proj,
+        captions: merged,
+        captionStyle: proj.captionStyle || createDefaultCaptionStyle(),
+      };
+      return {
+        ...state,
+        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
+        future: [],
+        selectedCaptionId: action.cues[0]?.id ?? state.selectedCaptionId,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'SELECT_CAPTION':
+      return { ...state, selectedCaptionId: action.captionId };
+
+    case 'UPDATE_CAPTION_STYLE': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        captionStyle: {
+          ...(proj.captionStyle || createDefaultCaptionStyle()),
+          ...action.patch,
+        },
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'CREATE_COMPOUND_CLIP': {
+      const proj = getActiveProject(state);
+      const targetIds = new Set(action.clipIds && action.clipIds.length > 0 ? action.clipIds : state.selectedClipIds);
+      if (targetIds.size === 0) return state;
+      // Include connected clips anchored to any selected primary clip
+      for (const c of proj.clips) {
+        if (c.anchorClipId && targetIds.has(c.anchorClipId)) {
+          targetIds.add(c.id);
+        }
+      }
+      const members = proj.clips.filter((c) => targetIds.has(c.id));
+      if (members.length === 0) return state;
+
+      const minStart = Math.min(...members.map((c) => c.startTime));
+      const maxEnd = Math.max(...members.map((c) => c.startTime + c.duration));
+      const duration = Math.max(0.2, maxEnd - minStart);
+      const nestedClips = members.map((c) => ({
+        ...c,
+        startTime: Number((c.startTime - minStart).toFixed(4)),
+      }));
+
+      const compound: TimelineClip = {
+        id: uid('compound'),
+        assetId: members[0].assetId,
+        name: action.name || `Compound Clip (${members.length})`,
+        kind: 'compound',
+        lane: 0,
+        startTime: minStart,
+        sourceIn: 0,
+        duration,
+        sourceDuration: duration,
+        speed: 1,
+        reversed: false,
+        transform: createDefaultTransform(),
+        crop: createDefaultCrop(),
+        color: createDefaultColorGrade(),
+        audio: createDefaultAudioSettings(),
+        effects: [],
+        nestedClips,
+      };
+
+      const remaining = proj.clips.filter((c) => !targetIds.has(c.id));
+      const updated = recomputeMagneticTimeline({
+        ...proj,
+        clips: [...remaining, compound],
+        transitions: proj.transitions.filter((t) => !targetIds.has(t.afterClipId)),
+      });
+
+      return {
+        ...state,
+        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
+        future: [],
+        selectedClipIds: [compound.id],
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'BREAK_APART_COMPOUND_CLIP': {
+      const proj = getActiveProject(state);
+      const comp = proj.clips.find((c) => c.id === action.clipId && c.kind === 'compound');
+      if (!comp || !comp.nestedClips || comp.nestedClips.length === 0) return state;
+
+      const restored = comp.nestedClips.map((nc) => ({
+        ...nc,
+        startTime: Number((comp.startTime + nc.startTime).toFixed(4)),
+      }));
+
+      const updated = recomputeMagneticTimeline({
+        ...proj,
+        clips: [...proj.clips.filter((c) => c.id !== comp.id), ...restored],
+      });
+
+      return {
+        ...state,
+        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
+        future: [],
+        selectedClipIds: restored.map((c) => c.id),
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'ROLL_EDIT': {
+      const proj = getActiveProject(state);
+      const left = proj.clips.find((c) => c.id === action.leftClipId);
+      const right = proj.clips.find((c) => c.id === action.rightClipId);
+      if (!left || !right) return state;
+
+      const minDur = 0.2;
+      const maxDeltaRight = Math.min(left.sourceDuration - left.sourceIn - left.duration, right.duration - minDur);
+      const maxDeltaLeft = Math.max(-(left.duration - minDur), -right.sourceIn);
+      const delta = clamp(action.deltaSec, maxDeltaLeft, maxDeltaRight);
+      if (Math.abs(delta) < 0.001) return state;
+
+      const updated = recomputeMagneticTimeline({
+        ...proj,
+        clips: proj.clips.map((c) => {
+          if (c.id === left.id) {
+            return { ...c, duration: Number((c.duration + delta).toFixed(4)) };
+          }
+          if (c.id === right.id) {
+            return {
+              ...c,
+              sourceIn: Number((c.sourceIn + delta).toFixed(4)),
+              duration: Number((c.duration - delta).toFixed(4)),
+            };
+          }
+          return c;
+        }),
+      });
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'SLIP_EDIT': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        clips: proj.clips.map((c) => {
+          if (c.id !== action.clipId) return c;
+          const maxIn = Math.max(0, c.sourceDuration - c.duration * (c.speed || 1));
+          const nextIn = clamp(c.sourceIn + action.deltaSec, 0, maxIn);
+          return { ...c, sourceIn: Number(nextIn.toFixed(4)) };
+        }),
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'UPDATE_MARKER': {
+      const proj = getActiveProject(state);
+      const updated: FcpProject = {
+        ...proj,
+        markers: proj.markers.map((m) => (m.id === action.markerId ? { ...m, ...action.patch } : m)),
+      };
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
+      };
+    }
+
+    case 'JUMP_MARKER': {
+      const proj = getActiveProject(state);
+      const sorted = [...proj.markers].sort((a, b) => a.time - b.time);
+      if (sorted.length === 0) return state;
+      if (action.direction === 'next') {
+        const next = sorted.find((m) => m.time > state.playhead + 0.05);
+        return next ? { ...state, playhead: next.time } : state;
+      } else {
+        const prev = [...sorted].reverse().find((m) => m.time < state.playhead - 0.05);
+        return prev ? { ...state, playhead: prev.time } : state;
+      }
+    }
+
     case 'RESET_DEMO_PROJECT': {
       try {
         localStorage.removeItem(AUTOSAVE_KEY);
@@ -1836,6 +2208,7 @@ interface EditorContextValue {
 const EditorContext = createContext<EditorContextValue | null>(null);
 
 const AUTOSAVE_KEY = 'action_autosave_projects_v1';
+const AUTOSAVE_ASSETS_KEY = 'action_autosave_assets_v1';
 const SETTINGS_KEY = 'action_editor_settings_v1';
 
 export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -1882,6 +2255,51 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     return { ...base, settings };
   });
+
+  // Hydrate persisted imported media assets from IndexedDB on startup
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = localStorage.getItem(AUTOSAVE_ASSETS_KEY);
+        if (!raw) return;
+        const savedAssets = JSON.parse(raw) as MediaAsset[];
+        if (!Array.isArray(savedAssets) || savedAssets.length === 0) return;
+        const hydrated: MediaAsset[] = [];
+        for (const asset of savedAssets) {
+          if (!asset.persisted) continue;
+          const blob = await loadMediaBlob(asset.id);
+          if (blob) {
+            hydrated.push({
+              ...asset,
+              srcUrl: URL.createObjectURL(blob),
+            });
+          }
+        }
+        if (!cancelled && hydrated.length > 0) {
+          dispatch({ type: 'HYDRATE_PERSISTED_ASSETS', assets: hydrated });
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist imported asset metadata whenever assets change
+  useEffect(() => {
+    const persistedOnly = state.assets
+      .filter((a) => a.persisted)
+      .map((a) => ({ ...a, srcUrl: undefined }));
+    if (persistedOnly.length === 0) return;
+    try {
+      localStorage.setItem(AUTOSAVE_ASSETS_KEY, JSON.stringify(persistedOnly));
+    } catch {
+      // ignore storage quota
+    }
+  }, [state.assets]);
 
   // Sync Material You theme & UI density attributes to <html> and persist settings
   useEffect(() => {

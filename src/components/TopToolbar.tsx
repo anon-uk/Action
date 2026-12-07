@@ -15,12 +15,14 @@ import {
   Settings,
   Share,
   SlidersHorizontal,
+  Sparkles,
   Type,
   Undo2,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { importLocalFile } from '../utils/demoMedia';
 import { DriveSyncModal } from './DriveSyncModal';
+import { OOBE_STORAGE_KEY, OobeSetupModal } from './OobeSetupModal';
 
 /** Simple Google-colored Material clapboard icon */
 export const GoogleClapboardIcon: React.FC<{ size?: number }> = ({ size = 22 }) => (
@@ -65,6 +67,13 @@ export const TopToolbar: React.FC = () => {
   const appMenuRef = useRef<HTMLDivElement | null>(null);
   const [driveOpen, setDriveOpen] = useState(false);
   const [appMenuOpen, setAppMenuOpen] = useState(false);
+  const [oobeOpen, setOobeOpen] = useState(() => {
+    try {
+      return !localStorage.getItem(OOBE_STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  });
 
   const showLabels = state.settings.showToolbarLabels;
 
@@ -255,6 +264,16 @@ export const TopToolbar: React.FC = () => {
                 <Settings size={14} />
                 <span>Preferences & Settings…</span>
                 <kbd>⌘,</kbd>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  setAppMenuOpen(false);
+                  setOobeOpen(true);
+                }}
+              >
+                <Sparkles size={14} />
+                <span>Run Studio Setup…</span>
               </button>
               <button
                 className="fcp-app-menu-item"
@@ -459,6 +478,7 @@ export const TopToolbar: React.FC = () => {
         </button>
       </div>
       <DriveSyncModal open={driveOpen} onClose={() => setDriveOpen(false)} />
+      <OobeSetupModal open={oobeOpen} onClose={() => setOobeOpen(false)} />
     </header>
   );
 };

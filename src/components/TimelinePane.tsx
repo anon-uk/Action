@@ -18,6 +18,7 @@ import {
   Scissors,
   Sparkles,
   SquareSplitHorizontal,
+  Subtitles,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -26,8 +27,10 @@ import { WaveformCanvas } from './WaveformCanvas';
 import { ProSlider } from './ProSlider';
 import { EFFECTS_CATALOG, TRANSITIONS_CATALOG } from '../utils/catalog';
 import { getProjectDuration } from '../engine/exporter';
+import { transcribeTimelineToCaptions, type TranscribeProgress } from '../engine/transcriber';
+import { parseSrt, serializeSrt } from '../utils/srt';
 import { clamp, formatTimecode } from '../utils/timecode';
-import type { TimelineClip, TimelineTool } from '../types/editor';
+import type { KeyframeEasing, TimelineClip, TimelineTool } from '../types/editor';
 
 const TOOLS: { id: TimelineTool; label: string; key: string; icon: React.ReactNode }[] = [
   { id: 'select', label: 'Select', key: 'A', icon: <MousePointer2 size={12} /> },
@@ -42,11 +45,15 @@ const TOOLS: { id: TimelineTool; label: string; key: string; icon: React.ReactNo
 export const TimelinePane: React.FC = () => {
   const { state, dispatch, activeProject, selectedAsset, selectedClip } = useEditor();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const srtInputRef = useRef<HTMLInputElement | null>(null);
   const [dragHoverClipId, setDragHoverClipId] = useState<string | null>(null);
   const [draggingPrimaryId, setDraggingPrimaryId] = useState<string | null>(null);
   const [magneticInsertTime, setMagneticInsertTime] = useState<number | null>(null);
   const [retimeMenuOpen, setRetimeMenuOpen] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
+  const [captionsMenuOpen, setCaptionsMenuOpen] = useState(false);
+  const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
+  const [transcribeError, setTranscribeError] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; clip: TimelineClip } | null>(null);
 
   const activeToolDef = TOOLS.find((t) => t.id === state.activeTool) || TOOLS[0];
@@ -140,17 +147,35 @@ export const TimelinePane: React.FC = () => {
     }
   };
 
-  // Clip edge trim with clean single-step Undo snapshot
+  // Clip edge trim (or Roll Edit when Trim Tool 'T' is active on a cut between adjacent primary clips)
   const startTrimDrag = (e: React.MouseEvent, clip: TimelineClip, edge: 'left' | 'right') => {
     e.stopPropagation();
     e.preventDefault();
     dispatch({ type: 'PUSH_HISTORY' });
     let prevX = e.clientX;
+    const isRollMode = state.activeTool === 'trim' && clip.lane === 0;
+    const pIdx = isRollMode ? primaryClips.findIndex((c) => c.id === clip.id) : -1;
+    const adjacentClip =
+      isRollMode && pIdx !== -1
+        ? edge === 'right'
+          ? primaryClips[pIdx + 1]
+          : primaryClips[pIdx - 1]
+        : undefined;
+
     const onMove = (ev: MouseEvent) => {
       const dx = ev.clientX - prevX;
       const dt = dx / pxPerSec;
       if (Math.abs(dt) >= 1 / activeProject.fps) {
-        dispatch({ type: 'TRIM_CLIP', clipId: clip.id, edge, deltaSeconds: dt });
+        if (isRollMode && adjacentClip) {
+          dispatch({
+            type: 'ROLL_EDIT',
+            leftClipId: edge === 'right' ? clip.id : adjacentClip.id,
+            rightClipId: edge === 'right' ? adjacentClip.id : clip.id,
+            deltaSec: dt,
+          });
+        } else {
+          dispatch({ type: 'TRIM_CLIP', clipId: clip.id, edge, deltaSeconds: dt });
+        }
         prevX = ev.clientX;
       }
     };
@@ -160,6 +185,44 @@ export const TimelinePane: React.FC = () => {
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+  };
+
+  // On-Device Whisper AI Auto-Transcribe handler
+  const handleAutoTranscribe = async () => {
+    setCaptionsMenuOpen(false);
+    setTranscribeError(null);
+    setTranscribeProgress({ stage: 'preparing', progress: 0.05, message: 'Preparing audio…' });
+    try {
+      const cues = await transcribeTimelineToCaptions(
+        activeProject,
+        state.assets,
+        (p) => setTranscribeProgress(p),
+        undefined,
+        state.settings.whisperModel || 'base'
+      );
+      if (cues.length > 0) {
+        dispatch({ type: 'IMPORT_CAPTIONS', cues, replace: false });
+      }
+      setTimeout(() => setTranscribeProgress(null), 2600);
+    } catch (err) {
+      setTranscribeProgress(null);
+      setTranscribeError(err instanceof Error ? err.message : 'Transcription failed');
+      setTimeout(() => setTranscribeError(null), 5000);
+    }
+  };
+
+  const handleExportSrt = () => {
+    setCaptionsMenuOpen(false);
+    const cues = activeProject.captions || [];
+    if (cues.length === 0) return;
+    const srtText = serializeSrt(cues);
+    const blob = new Blob([srtText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeProject.name.replace(/[^a-z0-9-_ ]/gi, '').trim() || 'captions'}.srt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // Direct on-clip Audio Volume Bar drag
@@ -605,6 +668,120 @@ export const TimelinePane: React.FC = () => {
           >
             <Columns2 size={12} />
           </button>
+
+          {/* Captions & On-Device Whisper AI Menu (Phase 6) */}
+          <div style={{ position: 'relative' }}>
+            <button
+              id="btn-captions-menu"
+              className={`fcp-icon-btn ${captionsMenuOpen || (activeProject.captions?.length ?? 0) > 0 ? 'active' : ''}`}
+              title="Captions & On-Device Whisper AI"
+              onClick={() => setCaptionsMenuOpen((v) => !v)}
+            >
+              <Subtitles size={13} />
+              {(activeProject.captions?.length ?? 0) > 0 && (
+                <span style={{ fontSize: 9.5, fontFamily: 'var(--font-mono)' }}>
+                  {activeProject.captions!.length}
+                </span>
+              )}
+            </button>
+            <input
+              ref={srtInputRef}
+              type="file"
+              accept=".srt,text/plain"
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const text = await file.text();
+                const cues = parseSrt(text);
+                if (cues.length > 0) {
+                  dispatch({ type: 'IMPORT_CAPTIONS', cues, replace: false });
+                }
+              }}
+            />
+            {captionsMenuOpen && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 38,
+                  left: 0,
+                  width: 238,
+                  background: 'var(--md-sys-color-surface-container-high)',
+                  border: '1px solid var(--md-sys-color-outline-variant)',
+                  borderRadius: 14,
+                  padding: 6,
+                  boxShadow: '0 14px 36px rgba(0,0,0,0.65)',
+                  zIndex: 65,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                <button className="fcp-tree-item" onClick={handleAutoTranscribe}>
+                  <Sparkles size={13} color="var(--md-sys-color-primary)" />
+                  <span style={{ flex: 1 }}>Auto-Transcribe (On-Device AI)</span>
+                </button>
+                <button
+                  className="fcp-tree-item"
+                  onClick={() => {
+                    dispatch({ type: 'ADD_CAPTION' });
+                    setCaptionsMenuOpen(false);
+                  }}
+                >
+                  <Subtitles size={13} />
+                  <span style={{ flex: 1 }}>Add Caption at Playhead</span>
+                </button>
+                <div style={{ height: 1, background: 'var(--md-sys-color-outline-variant)', margin: '3px 6px' }} />
+                <button
+                  className="fcp-tree-item"
+                  onClick={() => {
+                    setCaptionsMenuOpen(false);
+                    srtInputRef.current?.click();
+                  }}
+                >
+                  <span style={{ flex: 1 }}>Import .srt Subtitles…</span>
+                </button>
+                <button
+                  className="fcp-tree-item"
+                  disabled={(activeProject.captions?.length ?? 0) === 0}
+                  onClick={handleExportSrt}
+                >
+                  <span style={{ flex: 1 }}>Export .srt Subtitles</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {transcribeProgress && (
+            <span
+              style={{
+                fontSize: 10,
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--md-sys-color-primary)',
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'var(--md-sys-color-surface-container-highest)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {transcribeProgress.message}
+            </span>
+          )}
+          {transcribeError && (
+            <span
+              style={{
+                fontSize: 10,
+                color: '#ff7b7b',
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'rgba(255,107,107,0.14)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {transcribeError}
+            </span>
+          )}
         </div>
 
         {/* Right: Skimming, Solo, Snapping, Zoom, Effects/Transitions Drawer */}
@@ -1124,17 +1301,178 @@ export const TimelinePane: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Inline Video Animation Keyframe Diamonds (⌃V) */}
+                  {state.expandedAnimationClipIds.includes(clip.id) && (
+                    <div
+                      onMouseDown={(e) => e.stopPropagation()}
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 20,
+                        background: 'rgba(10, 12, 18, 0.86)',
+                        borderTop: '1px solid rgba(247, 201, 72, 0.4)',
+                        zIndex: 9,
+                      }}
+                    >
+                      {(['x', 'y', 'scale', 'rotation', 'opacity'] as const).flatMap((prop) =>
+                        (clip.transform.keyframes[prop] || []).map((kf, kfIdx) => {
+                          const leftPct = clamp((kf.time / Math.max(0.01, clip.duration)) * 100, 1, 99);
+                          const easingOrder: KeyframeEasing[] = ['linear', 'ease-in', 'ease-out', 'ease-in-out'];
+                          const curEase = kf.easing || 'ease-in-out';
+                          return (
+                            <div
+                              key={`${prop}-${kfIdx}`}
+                              title={`${prop.toUpperCase()} @ ${kf.time.toFixed(2)}s (${curEase}) • Drag to retime • Click to cycle easing • Right-click to delete`}
+                              onMouseDown={(e) => {
+                                if (e.button === 2) return;
+                                e.stopPropagation();
+                                const startX = e.clientX;
+                                const origTime = kf.time;
+                                let moved = false;
+                                const onMove = (ev: MouseEvent) => {
+                                  if (Math.abs(ev.clientX - startX) > 3) moved = true;
+                                  const dt = (ev.clientX - startX) / pxPerSec;
+                                  dispatch({
+                                    type: 'UPDATE_KEYFRAME',
+                                    clipId: clip.id,
+                                    prop,
+                                    index: kfIdx,
+                                    patch: { time: clamp(origTime + dt, 0, clip.duration) },
+                                  });
+                                };
+                                const onUp = () => {
+                                  window.removeEventListener('mousemove', onMove);
+                                  window.removeEventListener('mouseup', onUp);
+                                  if (!moved) {
+                                    const nextEase =
+                                      easingOrder[(easingOrder.indexOf(curEase) + 1) % easingOrder.length];
+                                    dispatch({
+                                      type: 'UPDATE_KEYFRAME',
+                                      clipId: clip.id,
+                                      prop,
+                                      index: kfIdx,
+                                      patch: { easing: nextEase },
+                                    });
+                                  }
+                                };
+                                window.addEventListener('mousemove', onMove);
+                                window.addEventListener('mouseup', onUp);
+                              }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                dispatch({ type: 'DELETE_KEYFRAME', clipId: clip.id, prop, index: kfIdx });
+                              }}
+                              style={{
+                                position: 'absolute',
+                                left: `${leftPct}%`,
+                                top: '50%',
+                                width: 9,
+                                height: 9,
+                                background: '#f7c948',
+                                border: '1.5px solid #0c0e14',
+                                transform: 'translate(-50%, -50%) rotate(45deg)',
+                                cursor: 'ew-resize',
+                              }}
+                            />
+                          );
+                        })
+                      )}
+                      {(['x', 'y', 'scale', 'rotation', 'opacity'] as const).every(
+                        (p) => (clip.transform.keyframes[p] || []).length === 0
+                      ) && (
+                        <span
+                          style={{
+                            fontSize: 9,
+                            color: 'var(--fcp-text-muted)',
+                            paddingLeft: 8,
+                            lineHeight: '20px',
+                          }}
+                        >
+                          Video Animation — Add keyframes in Video Inspector
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Left & Right Magnetic Trim Handles */}
                   <div
                     className="fcp-tl-trim-handle left"
-                    title="Drag to Trim Start (Magnetic Ripple)"
+                    title={
+                      state.activeTool === 'trim'
+                        ? 'Drag to Roll Edit (T Tool)'
+                        : 'Drag to Trim Start (Magnetic Ripple)'
+                    }
                     onMouseDown={(e) => startTrimDrag(e, clip, 'left')}
                   />
                   <div
                     className="fcp-tl-trim-handle right"
-                    title="Drag to Trim End (Magnetic Ripple)"
+                    title={
+                      state.activeTool === 'trim'
+                        ? 'Drag to Roll Edit (T Tool)'
+                        : 'Drag to Trim End (Magnetic Ripple)'
+                    }
                     onMouseDown={(e) => startTrimDrag(e, clip, 'right')}
                   />
+                </div>
+              );
+            })}
+
+            {/* Captions / Subtitles Lane (Phase 6) */}
+            {(activeProject.captions || []).map((cue) => {
+              const leftPx = cue.startTime * pxPerSec;
+              const widthPx = Math.max(28, (cue.endTime - cue.startTime) * pxPerSec);
+              const isSelected = state.selectedCaptionId === cue.id;
+              return (
+                <div
+                  key={cue.id}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    dispatch({ type: 'SELECT_CAPTION', captionId: cue.id });
+                    const startX = e.clientX;
+                    const origStart = cue.startTime;
+                    const dur = cue.endTime - cue.startTime;
+                    const onMove = (ev: MouseEvent) => {
+                      const nextStart = Math.max(0, origStart + (ev.clientX - startX) / pxPerSec);
+                      dispatch({
+                        type: 'UPDATE_CAPTION',
+                        captionId: cue.id,
+                        patch: { startTime: Number(nextStart.toFixed(2)), endTime: Number((nextStart + dur).toFixed(2)) },
+                      });
+                    };
+                    const onUp = () => {
+                      window.removeEventListener('mousemove', onMove);
+                      window.removeEventListener('mouseup', onUp);
+                    };
+                    window.addEventListener('mousemove', onMove);
+                    window.addEventListener('mouseup', onUp);
+                  }}
+                  title={`${cue.text} (${cue.startTime.toFixed(2)}s – ${cue.endTime.toFixed(2)}s) • Drag to move, click to edit in Inspector`}
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    left: leftPx,
+                    width: widthPx,
+                    height: 22,
+                    borderRadius: 6,
+                    background: isSelected ? 'rgba(251, 188, 5, 0.28)' : 'rgba(66, 133, 244, 0.24)',
+                    border: isSelected ? '1.5px solid #fbbc05' : '1px solid rgba(138, 180, 248, 0.55)',
+                    color: '#ffffff',
+                    fontSize: 10,
+                    fontWeight: 600,
+                    padding: '0 6px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    cursor: 'grab',
+                    zIndex: 14,
+                  }}
+                >
+                  {cue.text}
                 </div>
               );
             })}
@@ -1305,6 +1643,43 @@ export const TimelinePane: React.FC = () => {
               >
                 <span style={{ flex: 1 }}>Detach Audio</span>
                 <span className="fcp-kbd">⌃⇧S</span>
+              </button>
+            )}
+            <button
+              className="fcp-tree-item"
+              onClick={() => {
+                dispatch({ type: 'TOGGLE_CLIP_ANIMATION', clipId: ctxMenu.clip.id });
+                setCtxMenu(null);
+              }}
+            >
+              <span style={{ flex: 1 }}>
+                {state.expandedAnimationClipIds.includes(ctxMenu.clip.id)
+                  ? 'Hide Video Animation'
+                  : 'Show Video Animation'}
+              </span>
+              <span className="fcp-kbd">⌃V</span>
+            </button>
+            {ctxMenu.clip.kind === 'compound' ? (
+              <button
+                className="fcp-tree-item"
+                onClick={() => {
+                  dispatch({ type: 'BREAK_APART_COMPOUND_CLIP', clipId: ctxMenu.clip.id });
+                  setCtxMenu(null);
+                }}
+              >
+                <span style={{ flex: 1 }}>Break Apart Clip Items</span>
+                <span className="fcp-kbd">⇧⌘G</span>
+              </button>
+            ) : (
+              <button
+                className="fcp-tree-item"
+                onClick={() => {
+                  dispatch({ type: 'CREATE_COMPOUND_CLIP', clipIds: [ctxMenu.clip.id] });
+                  setCtxMenu(null);
+                }}
+              >
+                <span style={{ flex: 1 }}>New Compound Clip</span>
+                <span className="fcp-kbd">⌥G</span>
               </button>
             )}
             <div style={{ height: 1, background: 'var(--md-sys-color-outline-variant)', margin: '3px 6px' }} />

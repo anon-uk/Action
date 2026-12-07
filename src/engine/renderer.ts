@@ -12,6 +12,22 @@ import type {
 import { drawProceduralScene } from '../utils/demoMedia';
 import { clamp } from '../utils/timecode';
 import { getAnimatedFrameAt, getAnimatedTrack } from './animatedImageCache';
+import { applyCurvesAndLutToImageData, hasActiveCurvesOrLut } from './lutParser';
+
+// Offscreen scratch canvas for fast Curves / 3D .cube LUT pixel grading
+let lutScratchCanvas: HTMLCanvasElement | null = null;
+function getLutScratch(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  if (!lutScratchCanvas) {
+    lutScratchCanvas = document.createElement('canvas');
+  }
+  if (lutScratchCanvas.width !== w || lutScratchCanvas.height !== h) {
+    lutScratchCanvas.width = w;
+    lutScratchCanvas.height = h;
+  }
+  const ctx = lutScratchCanvas.getContext('2d', { willReadFrequently: true });
+  return ctx ? { canvas: lutScratchCanvas, ctx } : null;
+}
 
 // Media element caches for smooth 60fps Canvas playback & scrubbing
 const videoCache = new Map<string, HTMLVideoElement>();
@@ -46,6 +62,7 @@ export function getImageElement(asset: MediaAsset): HTMLImageElement | null {
 
 /**
  * Evaluates a keyframed parameter at local clip time (seconds from clip start)
+ * supporting Linear, Ease In, Ease Out, and Ease In-Out (Smoothstep) easing.
  */
 export function evaluateKeyframes(
   keyframes: Keyframe[] | undefined,
@@ -63,8 +80,15 @@ export function evaluateKeyframes(
     if (localTime >= a.time && localTime <= b.time) {
       const span = Math.max(0.0001, b.time - a.time);
       const t = (localTime - a.time) / span;
-      // Smoothstep easing for natural FCP-like motion
-      const ease = t * t * (3 - 2 * t);
+      const mode = a.easing || 'ease-in-out';
+      let ease = t;
+      if (mode === 'ease-in') {
+        ease = t * t;
+      } else if (mode === 'ease-out') {
+        ease = 1 - (1 - t) * (1 - t);
+      } else if (mode === 'ease-in-out') {
+        ease = t * t * (3 - 2 * t);
+      }
       return a.value + (b.value - a.value) * ease;
     }
   }
@@ -448,13 +472,29 @@ function renderClipLayer(
   w: number,
   h: number,
   isPlaying: boolean,
-  extraAlpha = 1
+  extraAlpha = 1,
+  bypassColor = false,
+  assetMap?: Map<string, MediaAsset>
 ): void {
   if (clip.disabled || clip.kind === 'audio' || clip.kind === 'gap') return;
   const localTime = clamp(timelineTime - clip.startTime, 0, clip.duration);
   const speed = clip.speed || 1;
   const effectiveLocal = clip.reversed ? Math.max(0, clip.duration - localTime) : localTime;
   const sourceTime = clip.sourceIn + effectiveLocal * speed;
+
+  // Compound clip: composite its nested constituent clips recursively
+  if (clip.kind === 'compound' && clip.nestedClips && clip.nestedClips.length > 0 && assetMap) {
+    ctx.save();
+    ctx.globalAlpha = clamp((clip.transform.opacity / 100) * extraAlpha, 0, 1);
+    const nestedSorted = [...clip.nestedClips].sort((a, b) => a.lane - b.lane);
+    for (const nc of nestedSorted) {
+      if (localTime >= nc.startTime && localTime < nc.startTime + nc.duration) {
+        renderClipLayer(ctx, nc, assetMap.get(nc.assetId), localTime, w, h, isPlaying, 1, bypassColor, assetMap);
+      }
+    }
+    ctx.restore();
+    return;
+  }
 
   const tx = evaluateKeyframes(clip.transform.keyframes.x, localTime, clip.transform.x);
   const ty = evaluateKeyframes(clip.transform.keyframes.y, localTime, clip.transform.y);
@@ -490,42 +530,130 @@ function renderClipLayer(
   }
   ctx.translate(-w / 2, -h / 2);
 
+  const effectiveColor = bypassColor ? { ...clip.color, enabled: false } : clip.color;
+  const needsPixelGrade =
+    !bypassColor &&
+    clip.color.enabled &&
+    clip.kind !== 'title' &&
+    hasActiveCurvesOrLut(clip.color.curves, clip.color.lut);
+
   // CSS Filters for Color Grade + Blur/BW/Sepia
-  const cssFilter = buildCssFilter(clip.color, clip.effects);
-  if (cssFilter !== 'none') {
-    ctx.filter = cssFilter;
+  const cssFilter = buildCssFilter(effectiveColor, clip.effects);
+
+  if (needsPixelGrade) {
+    const scratch = getLutScratch(w, h);
+    if (scratch) {
+      scratch.ctx.clearRect(0, 0, w, h);
+      scratch.ctx.filter = cssFilter;
+      drawRawClipSource(scratch.ctx, clip, asset, sourceTime, localTime, w, h, isPlaying);
+      scratch.ctx.filter = 'none';
+      try {
+        const imgData = scratch.ctx.getImageData(0, 0, w, h);
+        applyCurvesAndLutToImageData(imgData, clip.color.curves, clip.color.lut);
+        scratch.ctx.putImageData(imgData, 0, 0);
+        ctx.drawImage(scratch.canvas, 0, 0);
+      } catch {
+        // Fallback if tainted canvas
+        if (cssFilter !== 'none') ctx.filter = cssFilter;
+        drawRawClipSource(ctx, clip, asset, sourceTime, localTime, w, h, isPlaying);
+        ctx.filter = 'none';
+      }
+    }
+  } else {
+    if (cssFilter !== 'none') {
+      ctx.filter = cssFilter;
+    }
+    drawRawClipSource(ctx, clip, asset, sourceTime, localTime, w, h, isPlaying);
+    ctx.filter = 'none';
   }
-
-  drawRawClipSource(ctx, clip, asset, sourceTime, localTime, w, h, isPlaying);
-
-  ctx.filter = 'none';
 
   // Color wheel & temperature overlays
   if (clip.kind !== 'title') {
-    drawColorTintOverlay(ctx, clip.color, w, h);
+    if (!bypassColor) {
+      drawColorTintOverlay(ctx, clip.color, w, h);
+    }
     drawPostEffects(ctx, clip.effects, w, h, timelineTime);
   }
 
   ctx.restore();
 }
 
-/**
- * Renders an entire project timeline frame at `time` (seconds) onto `ctx`.
- * Handles Primary Storyline, Transitions between clips, and Connected Clips (B-Roll, Titles, Generators).
- */
-export function renderTimelineFrame(
+function drawActiveCaptions(
   ctx: CanvasRenderingContext2D,
   project: FcpProject,
-  assets: MediaAsset[],
+  time: number,
+  w: number,
+  h: number
+): void {
+  const captions = project.captions;
+  if (!captions || captions.length === 0) return;
+  const active = captions.filter((c) => time >= c.startTime && time <= c.endTime);
+  if (active.length === 0) return;
+
+  const style = project.captionStyle || {
+    fontSize: 42,
+    color: '#ffffff',
+    bgOpacity: 72,
+    yPosition: 86,
+  };
+
+  const scale = w / 1920;
+  const fontSize = Math.max(12, Math.round(style.fontSize * scale));
+  const lineH = fontSize * 1.32;
+  const padX = Math.max(10, 18 * scale);
+  const padY = Math.max(4, 8 * scale);
+
+  ctx.save();
+  ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const lines: string[] = [];
+  for (const cue of active) {
+    lines.push(...cue.text.split('\n').filter(Boolean));
+  }
+  const blockH = lines.length * lineH + padY * 2;
+  const centerY = (clamp(style.yPosition, 10, 95) / 100) * h;
+  const startY = centerY - blockH / 2 + padY + lineH / 2;
+
+  let maxW = 0;
+  for (const line of lines) {
+    const m = ctx.measureText(line).width;
+    if (m > maxW) maxW = m;
+  }
+
+  if (style.bgOpacity > 0) {
+    const boxW = Math.min(w * 0.9, maxW + padX * 2);
+    const boxX = (w - boxW) / 2;
+    const boxY = centerY - blockH / 2;
+    ctx.fillStyle = `rgba(10, 11, 14, ${clamp(style.bgOpacity / 100, 0, 1)})`;
+    const r = Math.max(4, 8 * scale);
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, blockH, r);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = style.color || '#ffffff';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = Math.max(2, 6 * scale);
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, w / 2, startY + idx * lineH, w * 0.88);
+  });
+
+  ctx.restore();
+}
+
+function renderTimelinePass(
+  ctx: CanvasRenderingContext2D,
+  project: FcpProject,
+  assetMap: Map<string, MediaAsset>,
   time: number,
   w: number,
   h: number,
-  isPlaying: boolean
+  isPlaying: boolean,
+  bypassColor: boolean
 ): void {
-  const assetMap = new Map(assets.map((a) => [a.id, a]));
-
   // Pure black matte background
-  ctx.save();
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, w, h);
 
@@ -534,7 +662,6 @@ export function renderTimelineFrame(
     .filter((c) => c.lane === 0)
     .sort((a, b) => a.startTime - b.startTime);
 
-  // Check if we are currently inside a Transition window
   let activeTransition: {
     tr: TimelineTransition;
     outClip: TimelineClip;
@@ -563,25 +690,25 @@ export function renderTimelineFrame(
 
     switch (tr.type) {
       case 'cross-dissolve': {
-        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1);
-        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, progress);
+        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
+        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, progress, bypassColor, assetMap);
         break;
       }
       case 'dip-to-black': {
         if (progress < 0.5) {
-          renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1 - progress * 2);
+          renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1 - progress * 2, bypassColor, assetMap);
         } else {
-          renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, (progress - 0.5) * 2);
+          renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, (progress - 0.5) * 2, bypassColor, assetMap);
         }
         break;
       }
       case 'dip-to-white': {
         if (progress < 0.5) {
-          renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1);
+          renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
           ctx.fillStyle = `rgba(255,255,255,${progress * 2})`;
           ctx.fillRect(0, 0, w, h);
         } else {
-          renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, 1);
+          renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
           ctx.fillStyle = `rgba(255,255,255,${(1 - progress) * 2})`;
           ctx.fillRect(0, 0, w, h);
         }
@@ -589,20 +716,20 @@ export function renderTimelineFrame(
       }
       case 'slide-left': {
         const ease = progress * progress * (3 - 2 * progress);
-        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1);
+        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
         ctx.save();
         ctx.translate((1 - ease) * w, 0);
-        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, 1);
+        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
         ctx.restore();
         break;
       }
       case 'wipe-right': {
-        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1);
+        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, 0, w * progress, h);
         ctx.clip();
-        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, 1);
+        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, 1, bypassColor, assetMap);
         ctx.restore();
         break;
       }
@@ -613,7 +740,7 @@ export function renderTimelineFrame(
         ctx.translate(w / 2, h / 2);
         ctx.scale(s1, s1);
         ctx.translate(-w / 2, -h / 2);
-        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1 - ease);
+        renderClipLayer(ctx, outClip, outAsset, time, w, h, isPlaying, 1 - ease, bypassColor, assetMap);
         ctx.restore();
 
         ctx.save();
@@ -621,7 +748,7 @@ export function renderTimelineFrame(
         ctx.translate(w / 2, h / 2);
         ctx.scale(s2, s2);
         ctx.translate(-w / 2, -h / 2);
-        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, ease);
+        renderClipLayer(ctx, inClip, inAsset, time, w, h, isPlaying, ease, bypassColor, assetMap);
         ctx.restore();
         break;
       }
@@ -639,7 +766,9 @@ export function renderTimelineFrame(
         w,
         h,
         isPlaying,
-        1
+        1,
+        bypassColor,
+        assetMap
       );
     }
   }
@@ -657,8 +786,50 @@ export function renderTimelineFrame(
     .sort((a, b) => a.lane - b.lane);
 
   for (const clip of connectedVisuals) {
-    renderClipLayer(ctx, clip, assetMap.get(clip.assetId), time, w, h, isPlaying, 1);
+    renderClipLayer(ctx, clip, assetMap.get(clip.assetId), time, w, h, isPlaying, 1, bypassColor, assetMap);
   }
+}
+
+/**
+ * Renders an entire project timeline frame at `time` (seconds) onto `ctx`.
+ * Handles Primary Storyline, Transitions, Connected Clips, Captions, and Before/After Split Compare.
+ */
+export function renderTimelineFrame(
+  ctx: CanvasRenderingContext2D,
+  project: FcpProject,
+  assets: MediaAsset[],
+  time: number,
+  w: number,
+  h: number,
+  isPlaying: boolean,
+  options?: { bypassColor?: boolean; splitCompareX?: number }
+): void {
+  const assetMap = new Map(assets.map((a) => [a.id, a]));
+  ctx.save();
+
+  if (options?.splitCompareX !== undefined) {
+    const splitPx = clamp(options.splitCompareX, 0.02, 0.98) * w;
+    // Left side: Before (ungraded)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, splitPx, h);
+    ctx.clip();
+    renderTimelinePass(ctx, project, assetMap, time, w, h, isPlaying, true);
+    ctx.restore();
+
+    // Right side: After (graded)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(splitPx, 0, w - splitPx, h);
+    ctx.clip();
+    renderTimelinePass(ctx, project, assetMap, time, w, h, isPlaying, false);
+    ctx.restore();
+  } else {
+    renderTimelinePass(ctx, project, assetMap, time, w, h, isPlaying, Boolean(options?.bypassColor));
+  }
+
+  // Burn-in active Captions on top
+  drawActiveCaptions(ctx, project, time, w, h);
 
   ctx.restore();
 }

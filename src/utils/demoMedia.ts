@@ -545,15 +545,19 @@ export function createDemoAssets(eventId: string): MediaAsset[] {
 }
 
 import { tryDecodeAnimatedImage } from '../engine/animatedImageCache';
+import { saveMediaBlob } from '../engine/mediaStore';
 
 /**
  * Imports a real local video, animated GIF, audio, or image File into a MediaAsset
- * with real filmstrip thumbnails and extracted audio waveform.
+ * with real filmstrip thumbnails, extracted audio waveform, and IndexedDB persistence.
  */
 export async function importLocalFile(file: File, eventId: string): Promise<MediaAsset> {
+  const id = uid('asset');
   const url = URL.createObjectURL(file);
   const mime = file.type || '';
   const name = file.name;
+  // Persist original blob in IndexedDB so local media survives page reloads
+  void saveMediaBlob(id, file, { name, type: mime });
   let kind: MediaKind = 'video';
   if (mime.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|oga|opus|aac|flac|weba|aiff?)$/i.test(name)) {
     kind = 'audio';
@@ -562,7 +566,6 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
   }
 
   if (kind === 'image') {
-    const id = uid('asset');
     // Check if animated GIF / WebP via ImageDecoder
     const anim = await tryDecodeAnimatedImage(id, file);
     if (anim) {
@@ -599,6 +602,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
         srcUrl: url,
         thumbnails: thumbs,
         waveform: [],
+        persisted: true,
         createdAt: Date.now(),
       };
     }
@@ -637,6 +641,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
       srcUrl: url,
       thumbnails: [thumb, thumb, thumb, thumb],
       waveform: [],
+      persisted: true,
       createdAt: Date.now(),
     };
   }
@@ -677,7 +682,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
     }
 
     return {
-      id: uid('asset'),
+      id,
       eventId,
       name,
       kind: 'audio',
@@ -691,6 +696,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
       srcUrl: url,
       thumbnails: [],
       waveform,
+      persisted: true,
       createdAt: Date.now(),
     };
   }
@@ -747,7 +753,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
   }
 
   return {
-    id: uid('asset'),
+    id,
     eventId,
     name,
     kind: 'video',
@@ -761,6 +767,7 @@ export async function importLocalFile(file: File, eventId: string): Promise<Medi
     srcUrl: url,
     thumbnails: thumbs,
     waveform: Array.from({ length: 64 }, (_, i) => 0.2 + Math.abs(Math.sin(i * 0.5)) * 0.6),
+    persisted: true,
     createdAt: Date.now(),
   };
 }

@@ -36,6 +36,14 @@ async function renderOfflineAudioMix(
 
   try {
     const offline = new OfflineAudioContext(2, totalFrames, sampleRate);
+    const masterLimiter = offline.createDynamicsCompressor();
+    masterLimiter.threshold.value = -1;
+    masterLimiter.knee.value = 0;
+    masterLimiter.ratio.value = 20;
+    masterLimiter.attack.value = 0.001;
+    masterLimiter.release.value = 0.05;
+    masterLimiter.connect(offline.destination);
+
     const decodedCache = new Map<string, AudioBuffer>();
 
     for (const clip of audibleClips) {
@@ -56,6 +64,53 @@ async function renderOfflineAudioMix(
       const src = offline.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = clamp(clip.speed || 1, 0.25, 4);
+
+      let node: AudioNode = src;
+
+      // Per-clip 3-Band EQ + High-Pass
+      if (clip.audio.eq?.enabled) {
+        if (clip.audio.eq.highPassHz > 20) {
+          const hp = offline.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = clip.audio.eq.highPassHz;
+          node.connect(hp);
+          node = hp;
+        }
+        const low = offline.createBiquadFilter();
+        low.type = 'lowshelf';
+        low.frequency.value = 100;
+        low.gain.value = clamp(clip.audio.eq.lowGainDb, -12, 12);
+        node.connect(low);
+
+        const mid = offline.createBiquadFilter();
+        mid.type = 'peaking';
+        mid.frequency.value = 1000;
+        mid.Q.value = 1.0;
+        mid.gain.value = clamp(clip.audio.eq.midGainDb, -12, 12);
+        low.connect(mid);
+
+        const high = offline.createBiquadFilter();
+        high.type = 'highshelf';
+        high.frequency.value = 8000;
+        high.gain.value = clamp(clip.audio.eq.highGainDb, -12, 12);
+        mid.connect(high);
+        node = high;
+      }
+
+      // Per-clip Dynamics Compressor
+      if (clip.audio.compressor?.enabled) {
+        const comp = offline.createDynamicsCompressor();
+        comp.threshold.value = clamp(clip.audio.compressor.thresholdDb, -40, 0);
+        comp.ratio.value = clamp(clip.audio.compressor.ratio, 1, 12);
+        comp.knee.value = 6;
+        comp.attack.value = 0.005;
+        comp.release.value = 0.12;
+        const makeup = offline.createGain();
+        makeup.gain.value = Math.pow(10, clamp(clip.audio.compressor.makeupDb, 0, 18) / 20);
+        node.connect(comp);
+        comp.connect(makeup);
+        node = makeup;
+      }
 
       const gain = offline.createGain();
       const baseGain = Math.pow(10, clip.audio.volumeDb / 20);
@@ -78,9 +133,9 @@ async function renderOfflineAudioMix(
       const panner = offline.createStereoPanner();
       panner.pan.value = clamp(clip.audio.pan / 100, -1, 1);
 
-      src.connect(gain);
+      node.connect(gain);
       gain.connect(panner);
-      panner.connect(offline.destination);
+      panner.connect(masterLimiter);
 
       const offset = clamp(clip.sourceIn, 0, Math.max(0.01, buf.duration - 0.05));
       const playDur = Math.max(0.05, end - start);

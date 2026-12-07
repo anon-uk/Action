@@ -16,6 +16,7 @@ import {
 import { useEditor } from '../store/editorStore';
 import { NumericInput } from './NumericInput';
 import { ProSlider } from './ProSlider';
+import { clearAllMediaBlobs, getMediaStorageUsage } from '../engine/mediaStore';
 import type {
   ColorWorkingSpace,
   EditorSettings,
@@ -26,6 +27,7 @@ import type {
   UiDensity,
   ViewerBackground,
   ViewerGridOverlay,
+  WhisperModelTier,
 } from '../types/editor';
 
 type SettingsTab = 'project' | 'playback' | 'editing' | 'audio' | 'appearance' | 'export';
@@ -51,9 +53,13 @@ export const SettingsModal: React.FC = () => {
   const { state, dispatch, activeProject } = useEditor();
   const [tab, setTab] = useState<SettingsTab>('project');
   const [notice, setNotice] = useState<string | null>(null);
+  const [mediaUsage, setMediaUsage] = useState<{ count: number; totalBytes: number }>({ count: 0, totalBytes: 0 });
   const importJsonRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (state.showSettingsModal) {
+      getMediaStorageUsage().then(setMediaUsage).catch(() => {});
+    }
     if (state.showSettingsModal && state.settingsModalTab) {
       const valid: SettingsTab[] = ['project', 'playback', 'editing', 'audio', 'appearance', 'export'];
       if (valid.includes(state.settingsModalTab as SettingsTab)) {
@@ -750,6 +756,32 @@ export const SettingsModal: React.FC = () => {
                       onChange={(e) => update({ showWaveformClipping: e.target.checked })}
                     />
                   </label>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 11.5 }}>On-Device Whisper AI Model</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)' }}>
+                        Local speech-to-captions accuracy vs. speed (zero API keys)
+                      </div>
+                    </div>
+                    <div className="fcp-segmented">
+                      {(
+                        [
+                          ['tiny', 'Tiny'],
+                          ['base', 'Base (Rec)'],
+                          ['small', 'Small'],
+                        ] as [WhisperModelTier, string][]
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          className={settings.whisperModel === id ? 'active' : ''}
+                          onClick={() => update({ whisperModel: id })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -963,6 +995,18 @@ export const SettingsModal: React.FC = () => {
                           e.target.value = '';
                         }}
                       />
+                      <button
+                        className="fcp-icon-btn"
+                        onClick={async () => {
+                          await clearAllMediaBlobs();
+                          localStorage.removeItem('action_autosave_assets_v1');
+                          setMediaUsage({ count: 0, totalBytes: 0 });
+                          setNotice('Cleared IndexedDB cached local media.');
+                        }}
+                      >
+                        <Trash2 size={13} /> Clear Media Cache ({mediaUsage.count} •{' '}
+                        {(mediaUsage.totalBytes / (1024 * 1024)).toFixed(1)} MB)
+                      </button>
                       <button
                         className="fcp-icon-btn"
                         onClick={() => {

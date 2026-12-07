@@ -9,6 +9,7 @@ import {
   Repeat,
   SkipBack,
   SkipForward,
+  SplitSquareHorizontal,
   SquareDashed,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
@@ -18,14 +19,23 @@ import {
   renderBrowserAssetFrame,
   renderTimelineFrame,
 } from '../engine/renderer';
-import { audioEngine } from '../engine/audioEngine';
+import { audioEngine, type StereoMeterLevels } from '../engine/audioEngine';
 import { getProjectDuration } from '../engine/exporter';
-import { formatTimecode, parseTimecode } from '../utils/timecode';
+import { clamp, formatTimecode, parseTimecode } from '../utils/timecode';
 
 export const ViewerPane: React.FC = () => {
   const { state, dispatch, activeProject, selectedClip } = useEditor();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [vuLevels, setVuLevels] = useState({ left: 0, right: 0 });
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const [vuLevels, setVuLevels] = useState<StereoMeterLevels>({
+    left: 0,
+    right: 0,
+    peakHoldL: 0,
+    peakHoldR: 0,
+    clippedL: false,
+    clippedR: false,
+  });
+  const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
   const [editingTc, setEditingTc] = useState(false);
   const [tcDraft, setTcDraft] = useState('');
 
@@ -79,7 +89,7 @@ export const ViewerPane: React.FC = () => {
         }
       }
 
-      // Sync WebAudio engine
+      // Sync WebAudio engine (with master limiter setting)
       audioEngine.syncPlayback(
         proj,
         s.assets,
@@ -87,7 +97,8 @@ export const ViewerPane: React.FC = () => {
         s.isPlaying,
         s.playbackRate,
         s.soloEnabled,
-        s.selectedClipIds
+        s.selectedClipIds,
+        s.settings.masterLimiter
       );
 
       // Render Canvas
@@ -97,25 +108,22 @@ export const ViewerPane: React.FC = () => {
         if (ctx) {
           const w = canvas.width;
           const h = canvas.height;
+          const renderOpts = s.splitCompareEnabled ? { splitCompareX: s.splitCompareX } : undefined;
           if (!s.isPlaying && s.skimmingEnabled && s.skimmerSource === 'browser' && s.skimmerAssetId) {
             const asset = s.assets.find((a) => a.id === s.skimmerAssetId);
             if (asset) {
               renderBrowserAssetFrame(ctx, asset, s.skimmerTime, w, h);
             }
           } else if (!s.isPlaying && s.skimmingEnabled && s.skimmerSource === 'timeline') {
-            renderTimelineFrame(ctx, proj, s.assets, s.skimmerTime, w, h, false);
+            renderTimelineFrame(ctx, proj, s.assets, s.skimmerTime, w, h, false, renderOpts);
           } else {
-            renderTimelineFrame(ctx, proj, s.assets, currentTime, w, h, s.isPlaying);
+            renderTimelineFrame(ctx, proj, s.assets, currentTime, w, h, s.isPlaying, renderOpts);
           }
         }
       }
 
-      // Update VU meter
-      if (s.isPlaying) {
-        setVuLevels(audioEngine.getLevels(true));
-      } else {
-        setVuLevels((prev) => (prev.left > 0 || prev.right > 0 ? { left: 0, right: 0 } : prev));
-      }
+      // Update Peak-Hold VU meter
+      setVuLevels(audioEngine.getLevels(s.isPlaying));
 
       rafId = requestAnimationFrame(loop);
     };
@@ -131,7 +139,7 @@ export const ViewerPane: React.FC = () => {
   const isSkimming = !state.isPlaying && state.skimmingEnabled && state.skimmerSource !== 'none';
   const displayTime = isSkimming ? state.skimmerTime : state.playhead;
 
-  // On-screen drag handler for Transform overlay
+  // On-screen drag handler for Transform Reposition (with Snap-to-Center guides)
   const handleOverlayDrag = (e: React.MouseEvent) => {
     if (state.viewerOverlay !== 'transform' || !selectedClip) return;
     e.preventDefault();
@@ -144,14 +152,115 @@ export const ViewerPane: React.FC = () => {
     const scaleY = 1080 / Math.max(1, rect.height);
 
     const onMove = (ev: MouseEvent) => {
+      let nextX = Math.round(origX + (ev.clientX - startX) * scaleX);
+      let nextY = Math.round(origY + (ev.clientY - startY) * scaleY);
+      const snapX = Math.abs(nextX) <= 14;
+      const snapY = Math.abs(nextY) <= 14;
+      if (snapX) nextX = 0;
+      if (snapY) nextY = 0;
+      setSnapGuides({ x: snapX, y: snapY });
       dispatch({
         type: 'UPDATE_CLIP_TRANSFORM',
         clipId: selectedClip.id,
-        patch: {
-          x: Math.round(origX + (ev.clientX - startX) * scaleX),
-          y: Math.round(origY + (ev.clientY - startY) * scaleY),
-        },
+        patch: { x: nextX, y: nextY },
       });
+    };
+    const onUp = () => {
+      setSnapGuides({ x: false, y: false });
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Interactive Corner Scale handle drag
+  const startCornerScaleDrag = (e: React.MouseEvent, cornerSignX: number, cornerSignY: number) => {
+    if (!selectedClip) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origScale = selectedClip.transform.scaleX;
+    const onMove = (ev: MouseEvent) => {
+      const dx = (ev.clientX - startX) * cornerSignX;
+      const dy = (ev.clientY - startY) * cornerSignY;
+      const delta = (dx + dy) * 0.45;
+      const next = Math.round(clamp(origScale + delta, 10, 400));
+      dispatch({
+        type: 'UPDATE_CLIP_TRANSFORM',
+        clipId: selectedClip.id,
+        patch: { scaleX: next, scaleY: next },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Interactive Rotation handle drag
+  const startRotateDrag = (e: React.MouseEvent) => {
+    if (!selectedClip || !canvasWrapRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = canvasWrapRef.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const onMove = (ev: MouseEvent) => {
+      const angle = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI + 90;
+      const normalized = Math.round(((angle + 180) % 360) - 180);
+      dispatch({
+        type: 'UPDATE_CLIP_TRANSFORM',
+        clipId: selectedClip.id,
+        patch: { rotation: Math.abs(normalized) <= 3 ? 0 : normalized },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Interactive Crop edge drag
+  const startCropEdgeDrag = (e: React.MouseEvent, edge: 'left' | 'right' | 'top' | 'bottom') => {
+    if (!selectedClip || !canvasWrapRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = canvasWrapRef.current.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      let val = 0;
+      if (edge === 'left') val = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+      if (edge === 'right') val = ((rect.right - ev.clientX) / Math.max(1, rect.width)) * 100;
+      if (edge === 'top') val = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+      if (edge === 'bottom') val = ((rect.bottom - ev.clientY) / Math.max(1, rect.height)) * 100;
+      dispatch({
+        type: 'UPDATE_CLIP_CROP',
+        clipId: selectedClip.id,
+        patch: { [edge]: Math.round(clamp(val, 0, 50)) },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Interactive Before/After Compare Wipe divider drag
+  const startSplitCompareDrag = (e: React.MouseEvent) => {
+    if (!canvasWrapRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = canvasWrapRef.current.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const ratio = clamp((ev.clientX - rect.left) / Math.max(1, rect.width), 0.05, 0.95);
+      dispatch({ type: 'SET_SPLIT_COMPARE_X', x: ratio });
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -221,6 +330,14 @@ export const ViewerPane: React.FC = () => {
             <span>Scopes</span>
           </button>
           <button
+            id="btn-split-compare"
+            className={`fcp-icon-btn ${state.splitCompareEnabled ? 'active' : ''}`}
+            title="Before / After Color Grade Split Compare"
+            onClick={() => dispatch({ type: 'TOGGLE_SPLIT_COMPARE' })}
+          >
+            <SplitSquareHorizontal size={13} />
+          </button>
+          <button
             className={`fcp-icon-btn ${state.showSafeZones ? 'active' : ''}`}
             title="Show Title/Action Safe Zones"
             onClick={() => dispatch({ type: 'TOGGLE_SAFE_ZONES' })}
@@ -271,6 +388,7 @@ export const ViewerPane: React.FC = () => {
           }
         >
         <div
+          ref={canvasWrapRef}
           className="fcp-viewer-canvas-wrap"
           style={{
             transform: state.viewerZoom === 'fit' ? undefined : `scale(${zoomScale})`,
@@ -297,6 +415,78 @@ export const ViewerPane: React.FC = () => {
             </div>
           )}
 
+          {/* Before / After Color Compare Wipe Divider */}
+          {state.splitCompareEnabled && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 14 }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 8,
+                  top: 8,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: 6,
+                  background: 'rgba(0,0,0,0.68)',
+                  color: '#d4d6dc',
+                }}
+              >
+                ORIGINAL
+              </div>
+              <div
+                style={{
+                  position: 'absolute',
+                  right: 8,
+                  top: 8,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: 6,
+                  background: 'rgba(0,0,0,0.68)',
+                  color: 'var(--md-sys-color-primary)',
+                }}
+              >
+                GRADED
+              </div>
+              <div
+                onMouseDown={startSplitCompareDrag}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: `${state.splitCompareX * 100}%`,
+                  width: 14,
+                  marginLeft: -7,
+                  cursor: 'ew-resize',
+                  pointerEvents: 'auto',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <div style={{ width: 2, height: '100%', background: '#ffffff', boxShadow: '0 0 6px rgba(0,0,0,0.85)' }} />
+                <div
+                  style={{
+                    position: 'absolute',
+                    width: 18,
+                    height: 28,
+                    borderRadius: 999,
+                    background: '#ffffff',
+                    color: '#111',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
+                  }}
+                >
+                  ⇄
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Title / Action Safe Zones */}
           {state.showSafeZones && (
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
@@ -317,7 +507,7 @@ export const ViewerPane: React.FC = () => {
             </div>
           )}
 
-          {/* Composition Framing Guides (Rule of Thirds / Crosshair / Golden Ratio) */}
+          {/* Composition Framing Guides */}
           {state.settings.viewerGridOverlay === 'thirds' && (
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               <div style={{ position: 'absolute', left: '33.33%', top: 0, bottom: 0, width: 1, background: 'rgba(255,255,255,0.22)' }} />
@@ -341,7 +531,15 @@ export const ViewerPane: React.FC = () => {
             </div>
           )}
 
-          {/* On-Screen Transform Overlay Box */}
+          {/* Snap-to-Center Alignment Guides while dragging */}
+          {snapGuides.x && (
+            <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1.5, background: '#f7c948', pointerEvents: 'none', zIndex: 16 }} />
+          )}
+          {snapGuides.y && (
+            <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1.5, background: '#f7c948', pointerEvents: 'none', zIndex: 16 }} />
+          )}
+
+          {/* Interactive On-Screen Transform Overlay (Scale Corners + Rotate Handle) */}
           {state.viewerOverlay === 'transform' && selectedClip && (
             <div
               style={{
@@ -349,27 +547,75 @@ export const ViewerPane: React.FC = () => {
                 inset: 0,
                 border: '1.5px solid #3a82f6',
                 pointerEvents: 'none',
+                zIndex: 12,
               }}
             >
+              {/* Center pivot dot */}
               <div
                 style={{
                   position: 'absolute',
                   left: '50%',
                   top: '50%',
-                  width: 12,
-                  height: 12,
+                  width: 10,
+                  height: 10,
                   borderRadius: '50%',
                   border: '2px solid #3a82f6',
                   background: '#fff',
                   transform: 'translate(-50%, -50%)',
                 }}
               />
+              {/* 4 Draggable Corner Scale Handles */}
+              {(
+                [
+                  ['top', 'left', -1, -1, 'nwse-resize'],
+                  ['top', 'right', 1, -1, 'nesw-resize'],
+                  ['bottom', 'left', -1, 1, 'nesw-resize'],
+                  ['bottom', 'right', 1, 1, 'nwse-resize'],
+                ] as const
+              ).map(([vPos, hPos, sx, sy, cursor]) => (
+                <div
+                  key={`${vPos}-${hPos}`}
+                  onMouseDown={(e) => startCornerScaleDrag(e, sx, sy)}
+                  title="Drag corner to scale"
+                  style={{
+                    position: 'absolute',
+                    [vPos]: -5,
+                    [hPos]: -5,
+                    width: 11,
+                    height: 11,
+                    borderRadius: 3,
+                    background: '#ffffff',
+                    border: '2px solid #3a82f6',
+                    cursor,
+                    pointerEvents: 'auto',
+                  }}
+                />
+              ))}
+              {/* Top Rotation Handle */}
+              <div
+                onMouseDown={startRotateDrag}
+                title="Drag to rotate clip"
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  width: 14,
+                  height: 14,
+                  borderRadius: '50%',
+                  background: '#3a82f6',
+                  border: '2px solid #ffffff',
+                  cursor: 'grab',
+                  pointerEvents: 'auto',
+                }}
+              />
               <div className="fcp-viewer-badge" style={{ color: '#6ab0ff' }}>
-                Drag Viewer to Reposition • X:{selectedClip.transform.x} Y:{selectedClip.transform.y}
+                X:{selectedClip.transform.x} Y:{selectedClip.transform.y} • {selectedClip.transform.scaleX}% • {selectedClip.transform.rotation}°
               </div>
             </div>
           )}
 
+          {/* Interactive Draggable Crop Overlay */}
           {state.viewerOverlay === 'crop' && selectedClip && (
             <div
               style={{
@@ -380,8 +626,30 @@ export const ViewerPane: React.FC = () => {
                 bottom: `${selectedClip.crop.bottom}%`,
                 border: '2px solid #f5c43d',
                 pointerEvents: 'none',
+                zIndex: 12,
               }}
-            />
+            >
+              <div
+                onMouseDown={(e) => startCropEdgeDrag(e, 'left')}
+                title="Drag left crop edge"
+                style={{ position: 'absolute', left: -6, top: '20%', bottom: '20%', width: 12, cursor: 'ew-resize', pointerEvents: 'auto' }}
+              />
+              <div
+                onMouseDown={(e) => startCropEdgeDrag(e, 'right')}
+                title="Drag right crop edge"
+                style={{ position: 'absolute', right: -6, top: '20%', bottom: '20%', width: 12, cursor: 'ew-resize', pointerEvents: 'auto' }}
+              />
+              <div
+                onMouseDown={(e) => startCropEdgeDrag(e, 'top')}
+                title="Drag top crop edge"
+                style={{ position: 'absolute', top: -6, left: '20%', right: '20%', height: 12, cursor: 'ns-resize', pointerEvents: 'auto' }}
+              />
+              <div
+                onMouseDown={(e) => startCropEdgeDrag(e, 'bottom')}
+                title="Drag bottom crop edge"
+                style={{ position: 'absolute', bottom: -6, left: '20%', right: '20%', height: 12, cursor: 'ns-resize', pointerEvents: 'auto' }}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -475,14 +743,43 @@ export const ViewerPane: React.FC = () => {
           )}
         </div>
 
-        {/* Right: Stereo Audio VU Meter */}
+        {/* Right: Stereo Peak-Hold Audio VU Meter (click to reset clip LEDs) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div className="fcp-vu-meter" title="Stereo Audio Output Meters (L / R)">
-            <div className="fcp-vu-bar-track">
+          <div
+            className="fcp-vu-meter"
+            style={{ cursor: 'pointer' }}
+            title="Stereo Peak-Hold Meters (L / R) • Click to reset peak/clip"
+            onClick={() => audioEngine.resetClipIndicators()}
+          >
+            <div className="fcp-vu-bar-track" style={{ position: 'relative' }}>
               <div className="fcp-vu-bar-fill" style={{ width: `${Math.round(vuLevels.left * 100)}%` }} />
+              {vuLevels.peakHoldL > 0.02 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: `${Math.min(98, Math.round(vuLevels.peakHoldL * 100))}%`,
+                    width: 2,
+                    background: vuLevels.clippedL ? '#ff4d4f' : '#ffffff',
+                  }}
+                />
+              )}
             </div>
-            <div className="fcp-vu-bar-track">
+            <div className="fcp-vu-bar-track" style={{ position: 'relative' }}>
               <div className="fcp-vu-bar-fill" style={{ width: `${Math.round(vuLevels.right * 100)}%` }} />
+              {vuLevels.peakHoldR > 0.02 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: `${Math.min(98, Math.round(vuLevels.peakHoldR * 100))}%`,
+                    width: 2,
+                    background: vuLevels.clippedR ? '#ff4d4f' : '#ffffff',
+                  }}
+                />
+              )}
             </div>
           </div>
           <button
