@@ -316,7 +316,9 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                       className={`fcp-filmstrip-card ${isSelected ? 'selected' : ''}`}
                       draggable
                       onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'copy';
                         e.dataTransfer.setData('application/x-fcp-asset', asset.id);
+                        e.dataTransfer.setData('text/plain', `fcp-asset:${asset.id}`);
                       }}
                       onClick={() => dispatch({ type: 'SELECT_ASSET', assetId: asset.id })}
                       onDoubleClick={() => dispatch({ type: 'EDIT_APPEND', assetId: asset.id })}
@@ -357,7 +359,13 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                           </div>
                         ) : (
                           asset.thumbnails.map((src, idx) => (
-                            <img key={idx} src={src} alt="" className="fcp-filmstrip-thumb" />
+                            <img
+                              key={idx}
+                              src={src}
+                              alt=""
+                              draggable={false}
+                              className="fcp-filmstrip-thumb"
+                            />
                           ))
                         )}
 

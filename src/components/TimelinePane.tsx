@@ -27,6 +27,7 @@ import { WaveformCanvas } from './WaveformCanvas';
 import { ProSlider } from './ProSlider';
 import { PresetPreviewThumb } from './PresetPreviewThumb';
 import { EFFECTS_CATALOG, TRANSITIONS_CATALOG } from '../utils/catalog';
+import { importLocalFile } from '../utils/demoMedia';
 import { getProjectDuration } from '../engine/exporter';
 import { transcribeTimelineToCaptions, type TranscribeProgress } from '../engine/transcriber';
 import { parseSrt, serializeSrt } from '../utils/srt';
@@ -48,6 +49,7 @@ export const TimelinePane: React.FC = () => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const srtInputRef = useRef<HTMLInputElement | null>(null);
   const [dragHoverClipId, setDragHoverClipId] = useState<string | null>(null);
+  const [isTimelineDragOver, setIsTimelineDragOver] = useState(false);
   const [draggingPrimaryId, setDraggingPrimaryId] = useState<string | null>(null);
   const [magneticInsertTime, setMagneticInsertTime] = useState<number | null>(null);
   const [retimeMenuOpen, setRetimeMenuOpen] = useState(false);
@@ -420,16 +422,45 @@ export const TimelinePane: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
-  // Drag & Drop from Browser or Titles/Effects/Transitions Drawers
-  const handleTimelineDrop = (e: React.DragEvent) => {
+  // Drag & Drop from Browser, Titles/Effects/Transitions Drawers, or OS Files
+  const handleTimelineDrop = async (e: React.DragEvent) => {
     e.preventDefault();
+    setIsTimelineDragOver(false);
     const dropTime = snapTime(clientXToTime(e.clientX));
 
-    const assetId = e.dataTransfer.getData('application/x-fcp-asset');
+    // 1. Direct OS / Finder / Explorer file drop onto Timeline
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const imported = [];
+      for (const file of Array.from(e.dataTransfer.files)) {
+        try {
+          const asset = await importLocalFile(file, state.activeEventId);
+          imported.push(asset);
+        } catch {
+          // skip unreadable file
+        }
+      }
+      if (imported.length > 0) {
+        dispatch({ type: 'ADD_ASSETS', assets: imported });
+        for (const asset of imported) {
+          dispatch({ type: 'EDIT_APPEND', assetId: asset.id });
+        }
+      }
+      return;
+    }
+
+    // 2. Browser MediaAsset clip drop (with text/plain fallback)
+    const rawPlain = e.dataTransfer.getData('text/plain');
+    const assetId =
+      e.dataTransfer.getData('application/x-fcp-asset') ||
+      (rawPlain.startsWith('fcp-asset:') ? rawPlain.slice('fcp-asset:'.length) : '');
     if (assetId) {
+      if (primaryClips.length === 0) {
+        dispatch({ type: 'EDIT_APPEND', assetId });
+        return;
+      }
       const rect = e.currentTarget.getBoundingClientRect();
-      const relY = e.clientY - rect.top;
-      if (Math.abs(relY - (primaryTop + clipH / 2)) < clipH * 0.75) {
+      const relY = e.clientY - rect.top - 28; // account for sticky ruler height
+      if (Math.abs(relY - (primaryTop + clipH / 2)) < clipH * 0.85) {
         dispatch({ type: 'EDIT_INSERT', assetId, atTime: dropTime });
       } else {
         dispatch({ type: 'EDIT_CONNECT', assetId, atTime: dropTime });
@@ -921,6 +952,17 @@ export const TimelinePane: React.FC = () => {
         <div
           ref={scrollRef}
           className="fcp-timeline-scroll"
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            if (!isTimelineDragOver) setIsTimelineDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsTimelineDragOver(false);
+            }
+          }}
+          onDrop={handleTimelineDrop}
           style={{
             cursor:
               state.activeTool === 'blade'
@@ -997,8 +1039,6 @@ export const TimelinePane: React.FC = () => {
           <div
             className="fcp-timeline-canvas-area"
             style={{ width: timelineWidth, height: totalHeight }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={handleTimelineDrop}
             onMouseDown={handleCanvasMouseDown}
           >
             {/* Primary Storyline Magnetic Rail */}
@@ -1010,6 +1050,10 @@ export const TimelinePane: React.FC = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                borderColor: isTimelineDragOver ? 'var(--md-sys-color-primary)' : undefined,
+                boxShadow: isTimelineDragOver
+                  ? 'inset 0 0 0 1.5px var(--md-sys-color-primary), 0 0 16px rgba(138, 180, 248, 0.2)'
+                  : undefined,
               }}
             >
               {activeProject.clips.length === 0 && (
