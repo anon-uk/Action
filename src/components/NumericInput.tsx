@@ -10,6 +10,7 @@ interface NumericInputProps {
   decimals?: number;
   onChange: (next: number) => void;
   ariaLabel?: string;
+  width?: number | string;
 }
 
 /**
@@ -25,6 +26,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   decimals = 0,
   onChange,
   ariaLabel,
+  width,
 }) => {
   const formatVal = (n: number) => (decimals > 0 ? n.toFixed(decimals) : String(Math.round(n)));
   const [editing, setEditing] = useState(false);
@@ -49,6 +51,14 @@ export const NumericInput: React.FC<NumericInputProps> = ({
     setEditing(false);
   };
 
+  const maxChars = Math.max(formatVal(min).length, formatVal(max).length) + suffix.length;
+  const resolvedWidth =
+    width !== undefined
+      ? width
+      : suffix.length >= 3
+        ? Math.max(76, Math.ceil(maxChars * 6.8) + 16)
+        : undefined;
+
   return (
     <div className="fcp-num-input-wrap">
       <input
@@ -56,6 +66,11 @@ export const NumericInput: React.FC<NumericInputProps> = ({
         inputMode="decimal"
         aria-label={ariaLabel}
         className="fcp-num-input"
+        style={
+          resolvedWidth !== undefined
+            ? { width: resolvedWidth, minWidth: resolvedWidth }
+            : undefined
+        }
         value={editing ? draft : `${formatVal(value)}${suffix}`}
         onFocus={(e) => {
           setEditing(true);

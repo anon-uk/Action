@@ -6,19 +6,27 @@ import type {
   CaptionCue,
   CaptionStyle,
   ClipAudioSettings,
+  ClipChromaKey,
   ClipColorGrade,
   ClipCrop,
+  ClipKenBurns,
+  ClipMask,
+  ClipRole,
   ClipTransform,
+  EditInsertMode,
   EditorSettings,
   EditorState,
   EffectType,
+  ExportProgressInfo,
   FcpProject,
   GeneratorSettings,
   InspectorTab,
   KeyframeEasing,
+  LaneState,
   MediaAsset,
   RatingState,
   ScopeMode,
+  SpeedRampConfig,
   TimelineClip,
   TimelineMarker,
   TimelineTool,
@@ -36,9 +44,53 @@ import {
   createDefaultTransform,
 } from '../types/editor';
 import { createDemoAssets } from '../utils/demoMedia';
-import { EFFECTS_CATALOG, TITLE_PRESETS, TRANSITIONS_CATALOG } from '../utils/catalog';
+import {
+  EFFECTS_CATALOG,
+  GENERATOR_PRESETS,
+  TITLE_PRESETS,
+  TRANSITIONS_CATALOG,
+} from '../utils/catalog';
 import { clamp, snapToFrame, uid } from '../utils/timecode';
 import { loadMediaBlob } from '../engine/mediaStore';
+import { audioEngine } from '../engine/audioEngine';
+
+export interface ProjectSnapshot {
+  id: string;
+  name: string;
+  timestamp: number;
+  project: FcpProject;
+}
+
+const SNAPSHOT_KEY_PREFIX = 'action_snapshots_';
+
+export function getProjectSnapshots(projectId: string): ProjectSnapshot[] {
+  try {
+    const raw = localStorage.getItem(`${SNAPSHOT_KEY_PREFIX}${projectId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ProjectSnapshot[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveProjectSnapshots(projectId: string, snapshots: ProjectSnapshot[]): void {
+  try {
+    localStorage.setItem(`${SNAPSHOT_KEY_PREFIX}${projectId}`, JSON.stringify(snapshots));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function isLaneLocked(project: FcpProject, lane: number): boolean {
+  return Boolean(project.lanes?.[lane]?.locked);
+}
+
+function normalizeEditInsertMode(mode: EditInsertMode | 'video' | 'audio'): EditInsertMode {
+  if (mode === 'video') return 'video-only';
+  if (mode === 'audio') return 'audio-only';
+  return mode;
+}
 
 /**
  * Recomputes Magnetic Primary Storyline positions (lane === 0) so clips are
@@ -267,6 +319,7 @@ function createInitialState(): EditorState {
     skimmerAssetId: null,
 
     activeTool: 'select',
+    editInsertMode: 'all',
     snappingEnabled: true,
     soloEnabled: false,
     timelineZoom: 52,
@@ -301,14 +354,16 @@ function createInitialState(): EditorState {
     showShortcutsModal: false,
     showSettingsModal: false,
     exportProgress: null,
+    exportProgressInfo: null,
 
     past: [],
     future: [],
+    historyLabels: { past: [], future: [] },
   };
 }
 
 export type EditorAction =
-  | { type: 'PUSH_HISTORY' }
+  | { type: 'PUSH_HISTORY'; label?: string }
   | { type: 'HYDRATE_PERSISTED_ASSETS'; assets: MediaAsset[] }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<EditorSettings> }
   | { type: 'SET_SETTINGS_MODAL'; open: boolean; tab?: string }
@@ -375,7 +430,7 @@ export type EditorAction =
   | { type: 'EDIT_CONNECT'; assetId: string; atTime?: number }
   | { type: 'EDIT_OVERWRITE'; assetId: string; atTime?: number }
   | { type: 'ADD_TITLE_CLIP'; presetId: string; atTime?: number }
-  | { type: 'ADD_GENERATOR_CLIP'; presetId: string; atTime?: number; lane?: number }
+  | { type: 'ADD_GENERATOR_CLIP'; presetId: string; atTime?: number; lane?: number; duration?: number }
   | { type: 'INSERT_GAP_CLIP'; duration?: number; atTime?: number }
   | { type: 'BLADE_AT'; time: number; clipId?: string }
   | { type: 'BLADE_ALL'; time: number }
@@ -398,10 +453,35 @@ export type EditorAction =
   | { type: 'UPDATE_CLIP_GENERATOR'; clipId: string; patch: Partial<GeneratorSettings> }
   | { type: 'TOGGLE_KEYFRAME'; clipId: string; param: 'x' | 'y' | 'scale' | 'rotation' | 'opacity'; localTime: number; value: number }
   | { type: 'ADD_EFFECT'; clipId: string; effectType: EffectType }
-  | { type: 'UPDATE_EFFECT'; clipId: string; effectId: string; patch: { enabled?: boolean; intensity?: number } }
+  | {
+      type: 'UPDATE_EFFECT';
+      clipId: string;
+      effectId: string;
+      patch: {
+        enabled?: boolean;
+        intensity?: number;
+        amount?: number;
+        params?: Record<string, number | string | boolean>;
+      };
+    }
+  | {
+      type: 'REORDER_EFFECT';
+      clipId: string;
+      effectId: string;
+      direction?: 'up' | 'down';
+      targetIndex?: number;
+    }
   | { type: 'REMOVE_EFFECT'; clipId: string; effectId: string }
-  | { type: 'ADD_TRANSITION'; transitionType: TransitionType; afterClipId?: string }
-  | { type: 'UPDATE_TRANSITION'; transitionId: string; duration: number }
+  | { type: 'ADD_TRANSITION'; transitionType: TransitionType; afterClipId?: string; duration?: number }
+  | {
+      type: 'UPDATE_TRANSITION';
+      transitionId: string;
+      duration?: number;
+      patch?: Partial<
+        Pick<TimelineTransition, 'duration' | 'type' | 'name' | 'easing' | 'direction' | 'params'>
+      >;
+    }
+  | { type: 'APPLY_TRANSITION_ALL'; transitionType: TransitionType; duration?: number }
   | { type: 'REMOVE_TRANSITION'; transitionId: string }
   | { type: 'ADD_MARKER'; time?: number; label?: string; color?: TimelineMarker['color'] }
   | { type: 'REMOVE_MARKER'; markerId: string }
@@ -419,6 +499,49 @@ export type EditorAction =
   | { type: 'SET_SHARE_MODAL'; open: boolean }
   | { type: 'SET_SHORTCUTS_MODAL'; open: boolean }
   | { type: 'SET_EXPORT_PROGRESS'; progress: number | null }
+  | { type: 'SET_EXPORT_PROGRESS_INFO'; info: ExportProgressInfo | null }
+  | {
+      type: 'UPDATE_LANE_STATE';
+      lane: number;
+      patch: Partial<LaneState> & { syncLocked?: boolean; label?: string; role?: ClipRole };
+    }
+  | { type: 'SET_CLIP_ROLE'; clipId: string; role: ClipRole; colorLabel?: string }
+  | { type: 'UPDATE_CLIP_MASK'; clipId: string; patch: Partial<ClipMask> | null }
+  | { type: 'UPDATE_CLIP_CHROMA_KEY'; clipId: string; patch: Partial<ClipChromaKey> | null }
+  | { type: 'UPDATE_CLIP_KEN_BURNS'; clipId: string; patch: Partial<ClipKenBurns> | null }
+  | { type: 'UPDATE_CLIP_SPEED_RAMP'; clipId: string; patch: Partial<SpeedRampConfig> | null }
+  | {
+      type: 'ADD_AUDIO_KEYFRAME';
+      clipId: string;
+      localTime: number;
+      value: number;
+      easing?: KeyframeEasing;
+    }
+  | {
+      type: 'UPDATE_AUDIO_KEYFRAME';
+      clipId: string;
+      index: number;
+      patch: { time?: number; value?: number; easing?: KeyframeEasing };
+    }
+  | { type: 'DELETE_AUDIO_KEYFRAME'; clipId: string; index: number }
+  | { type: 'INSERT_FREEZE_FRAME'; clipId?: string; duration?: number }
+  | { type: 'INSERT_HOLD_SEGMENT'; clipId?: string; duration?: number }
+  | { type: 'PLAY_AROUND_EDIT'; aroundTime?: number }
+  | { type: 'SET_EDIT_INSERT_MODE'; mode: EditInsertMode | 'video' | 'audio' }
+  | { type: 'JUMP_HISTORY'; stack: 'past' | 'future'; index: number }
+  | {
+      type: 'UPDATE_ASSET_META';
+      assetId: string;
+      patch: Partial<Pick<MediaAsset, 'name' | 'notes' | 'keywords' | 'rating'>> & {
+        reel?: string;
+        scene?: string;
+        take?: string;
+      };
+    }
+  | { type: 'NUDGE_CLIPS'; frames?: number; direction?: 'left' | 'right'; clipIds?: string[] }
+  | { type: 'SAVE_SNAPSHOT'; name: string }
+  | { type: 'RESTORE_SNAPSHOT'; snapshotId: string }
+  | { type: 'DELETE_SNAPSHOT'; snapshotId: string }
   | { type: 'UNDO' }
   | { type: 'REDO' };
 
@@ -426,19 +549,45 @@ function getActiveProject(state: EditorState): FcpProject {
   return state.projects.find((p) => p.id === state.activeProjectId) || state.projects[0];
 }
 
+function getUndoDepth(state: EditorState): number {
+  return Math.max(1, state.settings.undoDepth || 50);
+}
+
+function pushHistoryEntry(
+  state: EditorState,
+  prevProject: FcpProject,
+  label: string
+): Pick<EditorState, 'past' | 'future' | 'historyLabels'> {
+  const depth = getUndoDepth(state);
+  const past = [...state.past, prevProject].slice(-depth);
+  const existingLabels = state.historyLabels?.past ?? state.past.map((_, i) => `Edit ${i + 1}`);
+  const pastLabels = [...existingLabels, label].slice(-depth);
+  return {
+    past,
+    future: [],
+    historyLabels: {
+      past: pastLabels,
+      future: [],
+    },
+  };
+}
+
 function updateProjectWithHistory(
   state: EditorState,
   updater: (project: FcpProject) => FcpProject,
-  recordHistory = true
+  recordHistory = true,
+  label = 'Edit Timeline'
 ): EditorState {
   const current = getActiveProject(state);
   const nextProj = recomputeMagneticTimeline(updater(current));
   const projects = state.projects.map((p) => (p.id === nextProj.id ? nextProj : p));
+  if (!recordHistory) {
+    return { ...state, projects };
+  }
   return {
     ...state,
     projects,
-    past: recordHistory ? [...state.past.slice(-39), current] : state.past,
-    future: recordHistory ? [] : state.future,
+    ...pushHistoryEntry(state, current, label),
   };
 }
 
@@ -447,22 +596,55 @@ function buildClipFromAsset(
   lane: number,
   startTime: number,
   anchorClipId?: string,
-  anchorOffset?: number
+  anchorOffset?: number,
+  settings?: EditorSettings,
+  editInsertMode?: EditInsertMode
 ): TimelineClip {
   const sourceIn = asset.rangeIn ?? 0;
-  const rangeEnd = asset.rangeOut ?? asset.duration;
+  const isStill = asset.kind === 'image';
+  const defaultStillDur = settings?.defaultStillDuration ?? 5.0;
+  const rangeEnd =
+    asset.rangeOut !== undefined
+      ? asset.rangeOut
+      : isStill && asset.rangeIn === undefined
+        ? defaultStillDur
+        : asset.duration;
   const duration = Math.max(0.2, rangeEnd - sourceIn);
+
+  const audio = createDefaultAudioSettings();
+  const defaultFade = settings?.defaultAudioFade ?? 0;
+  if (defaultFade > 0 && (asset.hasAudio || asset.kind === 'audio')) {
+    const safeFade = Math.min(defaultFade, duration * 0.4);
+    audio.fadeIn = safeFade;
+    audio.fadeOut = safeFade;
+  }
+
+  let kind = asset.kind;
+  let role: ClipRole =
+    asset.kind === 'audio'
+      ? 'music'
+      : asset.kind === 'title'
+        ? 'titles'
+        : 'video';
+
+  if (editInsertMode === 'video-only') {
+    audio.muted = true;
+  } else if (editInsertMode === 'audio-only' && asset.hasAudio) {
+    kind = 'audio';
+    role = 'dialogue';
+  }
 
   return {
     id: uid('clip'),
     assetId: asset.id,
     name: asset.name,
-    kind: asset.kind,
+    kind,
+    role,
     lane,
     startTime,
     sourceIn,
     duration,
-    sourceDuration: asset.duration,
+    sourceDuration: isStill ? Math.max(asset.duration, duration) : asset.duration,
     anchorClipId,
     anchorOffset,
     speed: 1,
@@ -470,7 +652,7 @@ function buildClipFromAsset(
     transform: createDefaultTransform(),
     crop: createDefaultCrop(),
     color: createDefaultColorGrade(),
-    audio: createDefaultAudioSettings(),
+    audio,
     effects: [],
   };
 }
@@ -621,9 +803,9 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         id: uid('proj'),
         eventId: state.activeEventId,
         name: action.name.trim() || 'Untitled Project',
-        width: action.width || 1920,
-        height: action.height || 1080,
-        fps: action.fps || 30,
+        width: action.width || state.settings.defaultExportWidth || 1920,
+        height: action.height || state.settings.defaultExportHeight || 1080,
+        fps: action.fps || state.settings.defaultFps || 30,
         clips: [],
         transitions: [],
         markers: [],
@@ -712,15 +894,22 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const asset = state.assets.find((a) => a.id === action.assetId);
       if (!asset) return state;
       const proj = getActiveProject(state);
+      if (isLaneLocked(proj, 0)) return state;
       const primaryEnd = proj.clips
         .filter((c) => c.lane === 0)
         .reduce((acc, c) => Math.max(acc, c.startTime + c.duration), 0);
 
-      const newClip = buildClipFromAsset(asset, 0, primaryEnd);
-      const next = updateProjectWithHistory(state, (p) => ({
-        ...p,
-        clips: [...p.clips, newClip],
-      }));
+      const editMode = state.editInsertMode ?? state.settings.defaultEditMode;
+      const newClip = buildClipFromAsset(asset, 0, primaryEnd, undefined, undefined, state.settings, editMode);
+      const next = updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: [...p.clips, newClip],
+        }),
+        true,
+        `Append ${asset.name}`
+      );
       return {
         ...next,
         selectedClipIds: [newClip.id],
@@ -731,56 +920,64 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     case 'EDIT_INSERT': {
       const asset = state.assets.find((a) => a.id === action.assetId);
       if (!asset) return state;
+      const proj = getActiveProject(state);
+      if (isLaneLocked(proj, 0)) return state;
       const insertAt = action.atTime ?? state.playhead;
+      const editMode = state.editInsertMode ?? state.settings.defaultEditMode;
       let insertedId = '';
 
-      const next = updateProjectWithHistory(state, (p) => {
-        const primaries = p.clips
-          .filter((c) => c.lane === 0)
-          .sort((a, b) => a.startTime - b.startTime);
-        const others = p.clips.filter((c) => c.lane !== 0);
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const primaries = p.clips
+            .filter((c) => c.lane === 0)
+            .sort((a, b) => a.startTime - b.startTime);
+          const others = p.clips.filter((c) => c.lane !== 0);
 
-        const newClip = buildClipFromAsset(asset, 0, insertAt);
-        insertedId = newClip.id;
+          const newClip = buildClipFromAsset(asset, 0, insertAt, undefined, undefined, state.settings, editMode);
+          insertedId = newClip.id;
 
-        const rebuilt: TimelineClip[] = [];
-        let inserted = false;
+          const rebuilt: TimelineClip[] = [];
+          let inserted = false;
 
-        for (const clip of primaries) {
-          const clipEnd = clip.startTime + clip.duration;
-          if (!inserted && insertAt <= clip.startTime + 0.02) {
-            rebuilt.push(newClip, clip);
-            inserted = true;
-          } else if (!inserted && insertAt > clip.startTime + 0.02 && insertAt < clipEnd - 0.02) {
-            // Split primary clip at playhead, then insert in between!
-            const leftDur = snapToFrame(insertAt - clip.startTime, p.fps);
-            const rightDur = snapToFrame(clip.duration - leftDur, p.fps);
-            const leftPart: TimelineClip = { ...clip, duration: leftDur };
-            const rightPart: TimelineClip = {
-              ...clip,
-              id: uid('clip'),
-              startTime: insertAt + newClip.duration,
-              sourceIn: clip.sourceIn + leftDur,
-              duration: rightDur,
-            };
-            rebuilt.push(leftPart, newClip, rightPart);
-            inserted = true;
-          } else {
-            rebuilt.push(clip);
+          for (const clip of primaries) {
+            const clipEnd = clip.startTime + clip.duration;
+            if (!inserted && insertAt <= clip.startTime + 0.02) {
+              rebuilt.push(newClip, clip);
+              inserted = true;
+            } else if (!inserted && insertAt > clip.startTime + 0.02 && insertAt < clipEnd - 0.02) {
+              // Split primary clip at playhead, then insert in between!
+              const leftDur = snapToFrame(insertAt - clip.startTime, p.fps);
+              const rightDur = snapToFrame(clip.duration - leftDur, p.fps);
+              const leftPart: TimelineClip = { ...clip, duration: leftDur };
+              const rightPart: TimelineClip = {
+                ...clip,
+                id: uid('clip'),
+                startTime: insertAt + newClip.duration,
+                sourceIn: clip.sourceIn + leftDur,
+                duration: rightDur,
+              };
+              rebuilt.push(leftPart, newClip, rightPart);
+              inserted = true;
+            } else {
+              rebuilt.push(clip);
+            }
           }
-        }
-        if (!inserted) rebuilt.push(newClip);
+          if (!inserted) rebuilt.push(newClip);
 
-        // Assign sequential startTimes so recomputeMagneticTimeline keeps exact order
-        let t = 0;
-        const ordered = rebuilt.map((c) => {
-          const out = { ...c, startTime: t };
-          t += c.duration;
-          return out;
-        });
+          // Assign sequential startTimes so recomputeMagneticTimeline keeps exact order
+          let t = 0;
+          const ordered = rebuilt.map((c) => {
+            const out = { ...c, startTime: t };
+            t += c.duration;
+            return out;
+          });
 
-        return { ...p, clips: [...ordered, ...others] };
-      });
+          return { ...p, clips: [...ordered, ...others] };
+        },
+        true,
+        `Insert ${asset.name}`
+      );
 
       return { ...next, selectedClipIds: insertedId ? [insertedId] : state.selectedClipIds };
     }
@@ -789,23 +986,37 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const asset = state.assets.find((a) => a.id === action.assetId);
       if (!asset) return state;
       const atTime = action.atTime ?? state.playhead;
+      const editMode = state.editInsertMode ?? state.settings.defaultEditMode;
       let createdId = '';
 
-      const next = updateProjectWithHistory(state, (p) => {
-        const anchor = findPrimaryUnderTime(p, atTime);
-        const dir: 1 | -1 = asset.kind === 'audio' ? -1 : 1;
-        const rangeDur = (asset.rangeOut ?? asset.duration) - (asset.rangeIn ?? 0);
-        const lane = findFreeLane(p, atTime, rangeDur, dir);
-        const clip = buildClipFromAsset(
-          asset,
-          lane,
-          atTime,
-          anchor?.id,
-          anchor ? snapToFrame(atTime - anchor.startTime, p.fps) : 0
-        );
-        createdId = clip.id;
-        return { ...p, clips: [...p.clips, clip] };
-      });
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const anchor = findPrimaryUnderTime(p, atTime);
+          const dir: 1 | -1 = asset.kind === 'audio' || editMode === 'audio-only' ? -1 : 1;
+          const rangeDur =
+            asset.rangeOut !== undefined || asset.rangeIn !== undefined
+              ? (asset.rangeOut ?? asset.duration) - (asset.rangeIn ?? 0)
+              : asset.kind === 'image'
+                ? state.settings.defaultStillDuration
+                : asset.duration;
+          const lane = findFreeLane(p, atTime, rangeDur, dir);
+          if (isLaneLocked(p, lane)) return p;
+          const clip = buildClipFromAsset(
+            asset,
+            lane,
+            atTime,
+            anchor?.id,
+            anchor ? snapToFrame(atTime - anchor.startTime, p.fps) : 0,
+            state.settings,
+            editMode
+          );
+          createdId = clip.id;
+          return { ...p, clips: [...p.clips, clip] };
+        },
+        true,
+        `Connect ${asset.name}`
+      );
 
       return { ...next, selectedClipIds: createdId ? [createdId] : state.selectedClipIds };
     }
@@ -813,66 +1024,74 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     case 'EDIT_OVERWRITE': {
       const asset = state.assets.find((a) => a.id === action.assetId);
       if (!asset) return state;
+      const proj = getActiveProject(state);
+      if (isLaneLocked(proj, 0)) return state;
       const atTime = action.atTime ?? state.playhead;
+      const editMode = state.editInsertMode ?? state.settings.defaultEditMode;
       let createdId = '';
 
-      const next = updateProjectWithHistory(state, (p) => {
-        const newClip = buildClipFromAsset(asset, 0, atTime);
-        createdId = newClip.id;
-        const ovStart = atTime;
-        const ovEnd = atTime + newClip.duration;
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const newClip = buildClipFromAsset(asset, 0, atTime, undefined, undefined, state.settings, editMode);
+          createdId = newClip.id;
+          const ovStart = atTime;
+          const ovEnd = atTime + newClip.duration;
 
-        const primaries = p.clips
-          .filter((c) => c.lane === 0)
-          .sort((a, b) => a.startTime - b.startTime);
-        const others = p.clips.filter((c) => c.lane !== 0);
+          const primaries = p.clips
+            .filter((c) => c.lane === 0)
+            .sort((a, b) => a.startTime - b.startTime);
+          const others = p.clips.filter((c) => c.lane !== 0);
 
-        const rebuilt: TimelineClip[] = [];
-        let placed = false;
+          const rebuilt: TimelineClip[] = [];
+          let placed = false;
 
-        for (const clip of primaries) {
-          const cStart = clip.startTime;
-          const cEnd = clip.startTime + clip.duration;
-          if (cEnd <= ovStart) {
-            rebuilt.push(clip);
-          } else if (cStart >= ovEnd) {
-            if (!placed) {
-              rebuilt.push(newClip);
-              placed = true;
-            }
-            rebuilt.push(clip);
-          } else {
-            // Overlaps overwrite zone
-            if (cStart < ovStart) {
-              rebuilt.push({ ...clip, duration: snapToFrame(ovStart - cStart, p.fps) });
-            }
-            if (!placed) {
-              rebuilt.push(newClip);
-              placed = true;
-            }
-            if (cEnd > ovEnd) {
-              const trimAmt = ovEnd - cStart;
-              rebuilt.push({
-                ...clip,
-                id: uid('clip'),
-                startTime: ovEnd,
-                sourceIn: clip.sourceIn + trimAmt,
-                duration: snapToFrame(cEnd - ovEnd, p.fps),
-              });
+          for (const clip of primaries) {
+            const cStart = clip.startTime;
+            const cEnd = clip.startTime + clip.duration;
+            if (cEnd <= ovStart) {
+              rebuilt.push(clip);
+            } else if (cStart >= ovEnd) {
+              if (!placed) {
+                rebuilt.push(newClip);
+                placed = true;
+              }
+              rebuilt.push(clip);
+            } else {
+              // Overlaps overwrite zone
+              if (cStart < ovStart) {
+                rebuilt.push({ ...clip, duration: snapToFrame(ovStart - cStart, p.fps) });
+              }
+              if (!placed) {
+                rebuilt.push(newClip);
+                placed = true;
+              }
+              if (cEnd > ovEnd) {
+                const trimAmt = ovEnd - cStart;
+                rebuilt.push({
+                  ...clip,
+                  id: uid('clip'),
+                  startTime: ovEnd,
+                  sourceIn: clip.sourceIn + trimAmt,
+                  duration: snapToFrame(cEnd - ovEnd, p.fps),
+                });
+              }
             }
           }
-        }
-        if (!placed) rebuilt.push(newClip);
+          if (!placed) rebuilt.push(newClip);
 
-        let t = 0;
-        const ordered = rebuilt.map((c) => {
-          const out = { ...c, startTime: t };
-          t += c.duration;
-          return out;
-        });
+          let t = 0;
+          const ordered = rebuilt.map((c) => {
+            const out = { ...c, startTime: t };
+            t += c.duration;
+            return out;
+          });
 
-        return { ...p, clips: [...ordered, ...others] };
-      });
+          return { ...p, clips: [...ordered, ...others] };
+        },
+        true,
+        `Overwrite ${asset.name}`
+      );
 
       return { ...next, selectedClipIds: createdId ? [createdId] : state.selectedClipIds };
     }
@@ -880,35 +1099,43 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     case 'ADD_TITLE_CLIP': {
       const preset = TITLE_PRESETS.find((t) => t.id === action.presetId) || TITLE_PRESETS[0];
       const atTime = action.atTime ?? state.playhead;
+      const titleDur = Math.max(0.5, state.settings.defaultTitleDuration || state.settings.defaultStillDuration || 4.0);
       let createdId = '';
 
-      const next = updateProjectWithHistory(state, (p) => {
-        const anchor = findPrimaryUnderTime(p, atTime);
-        const lane = findFreeLane(p, atTime, 4.0, 1);
-        const clip: TimelineClip = {
-          id: uid('title'),
-          assetId: `title_${preset.id}`,
-          name: preset.name,
-          kind: 'title',
-          lane,
-          startTime: atTime,
-          sourceIn: 0,
-          duration: 4.0,
-          sourceDuration: 30,
-          anchorClipId: anchor?.id,
-          anchorOffset: anchor ? snapToFrame(atTime - anchor.startTime, p.fps) : 0,
-          speed: 1,
-    reversed: false,
-    transform: createDefaultTransform(),
-          crop: createDefaultCrop(),
-          color: createDefaultColorGrade(),
-          audio: createDefaultAudioSettings(),
-          effects: [],
-          title: { ...preset.defaults },
-        };
-        createdId = clip.id;
-        return { ...p, clips: [...p.clips, clip] };
-      });
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const anchor = findPrimaryUnderTime(p, atTime);
+          const lane = findFreeLane(p, atTime, titleDur, 1);
+          if (isLaneLocked(p, lane)) return p;
+          const clip: TimelineClip = {
+            id: uid('title'),
+            assetId: `title_${preset.id}`,
+            name: preset.name,
+            kind: 'title',
+            role: 'titles',
+            lane,
+            startTime: atTime,
+            sourceIn: 0,
+            duration: titleDur,
+            sourceDuration: Math.max(30, titleDur),
+            anchorClipId: anchor?.id,
+            anchorOffset: anchor ? snapToFrame(atTime - anchor.startTime, p.fps) : 0,
+            speed: 1,
+            reversed: false,
+            transform: createDefaultTransform(),
+            crop: createDefaultCrop(),
+            color: createDefaultColorGrade(),
+            audio: createDefaultAudioSettings(),
+            effects: [],
+            title: { ...preset.defaults },
+          };
+          createdId = clip.id;
+          return { ...p, clips: [...p.clips, clip] };
+        },
+        true,
+        `Add Title: ${preset.name}`
+      );
 
       return {
         ...next,
@@ -919,194 +1146,240 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
     case 'ADD_GENERATOR_CLIP': {
       const atTime = action.atTime ?? state.playhead;
+      const preset = GENERATOR_PRESETS.find((g) => g.id === action.presetId);
+      const genDur = Math.max(0.5, action.duration ?? state.settings.defaultStillDuration ?? 5.0);
       let createdId = '';
-      const next = updateProjectWithHistory(state, (p) => {
-        const lane = action.lane ?? 0;
-        const primaryEnd = p.clips
-          .filter((c) => c.lane === 0)
-          .reduce((acc, c) => Math.max(acc, c.startTime + c.duration), 0);
-        const anchor = lane !== 0 ? findPrimaryUnderTime(p, atTime) : undefined;
-        const clip: TimelineClip = {
-          id: uid('gen'),
-          assetId: `gen_${action.presetId}`,
-          name: action.presetId.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
-          kind: 'generator',
-          lane,
-          startTime: lane === 0 ? primaryEnd : atTime,
-          sourceIn: 0,
-          duration: 5.0,
-          sourceDuration: 60,
-          anchorClipId: anchor?.id,
-          anchorOffset: anchor ? snapToFrame(atTime - anchor.startTime, p.fps) : 0,
-          speed: 1,
-    reversed: false,
-    transform: createDefaultTransform(),
-          crop: createDefaultCrop(),
-          color: createDefaultColorGrade(),
-          audio: createDefaultAudioSettings(),
-          effects: [],
-          generator: {
-            presetId: action.presetId,
-            primaryColor: action.presetId === 'solid-color' ? '#12151C' : '#0F2027',
-            secondaryColor: '#2C5364',
-          },
-        };
-        createdId = clip.id;
-        return { ...p, clips: [...p.clips, clip] };
-      });
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const lane = action.lane ?? 0;
+          if (isLaneLocked(p, lane)) return p;
+          const primaryEnd = p.clips
+            .filter((c) => c.lane === 0)
+            .reduce((acc, c) => Math.max(acc, c.startTime + c.duration), 0);
+          const anchor = lane !== 0 ? findPrimaryUnderTime(p, atTime) : undefined;
+          const clip: TimelineClip = {
+            id: uid('gen'),
+            assetId: `gen_${action.presetId}`,
+            name:
+              preset?.name ||
+              action.presetId.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
+            kind: 'generator',
+            role: 'video',
+            lane,
+            startTime: lane === 0 ? primaryEnd : atTime,
+            sourceIn: 0,
+            duration: genDur,
+            sourceDuration: Math.max(60, genDur),
+            anchorClipId: anchor?.id,
+            anchorOffset: anchor ? snapToFrame(atTime - anchor.startTime, p.fps) : 0,
+            speed: 1,
+            reversed: false,
+            transform: createDefaultTransform(),
+            crop: createDefaultCrop(),
+            color: createDefaultColorGrade(),
+            audio: createDefaultAudioSettings(),
+            effects: [],
+            generator: preset
+              ? { ...preset.defaults }
+              : {
+                  presetId: action.presetId,
+                  primaryColor: action.presetId === 'solid-color' ? '#12151C' : '#0F2027',
+                  secondaryColor: '#2C5364',
+                },
+          };
+          createdId = clip.id;
+          return { ...p, clips: [...p.clips, clip] };
+        },
+        true,
+        `Add Generator: ${preset?.name || action.presetId}`
+      );
       return { ...next, selectedClipIds: createdId ? [createdId] : state.selectedClipIds };
     }
 
     case 'INSERT_GAP_CLIP': {
       const dur = action.duration ?? 2.0;
       const atTime = action.atTime ?? state.playhead;
+      const proj = getActiveProject(state);
+      if (isLaneLocked(proj, 0)) return state;
       let createdId = '';
-      const next = updateProjectWithHistory(state, (p) => {
-        const primaries = p.clips
-          .filter((c) => c.lane === 0)
-          .sort((a, b) => a.startTime - b.startTime);
-        const others = p.clips.filter((c) => c.lane !== 0);
-        const gap: TimelineClip = {
-          id: uid('gap'),
-          assetId: 'gap',
-          name: 'Gap',
-          kind: 'gap',
-          lane: 0,
-          startTime: atTime,
-          sourceIn: 0,
-          duration: dur,
-          sourceDuration: 3600,
-          speed: 1,
-    reversed: false,
-    transform: createDefaultTransform(),
-          crop: createDefaultCrop(),
-          color: createDefaultColorGrade(),
-          audio: createDefaultAudioSettings(),
-          effects: [],
-        };
-        createdId = gap.id;
-        const rebuilt: TimelineClip[] = [];
-        let placed = false;
-        for (const c of primaries) {
-          if (!placed && atTime <= c.startTime + 0.02) {
-            rebuilt.push(gap, c);
-            placed = true;
-          } else {
-            rebuilt.push(c);
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const primaries = p.clips
+            .filter((c) => c.lane === 0)
+            .sort((a, b) => a.startTime - b.startTime);
+          const others = p.clips.filter((c) => c.lane !== 0);
+          const gap: TimelineClip = {
+            id: uid('gap'),
+            assetId: 'gap',
+            name: 'Gap',
+            kind: 'gap',
+            lane: 0,
+            startTime: atTime,
+            sourceIn: 0,
+            duration: dur,
+            sourceDuration: 3600,
+            speed: 1,
+            reversed: false,
+            transform: createDefaultTransform(),
+            crop: createDefaultCrop(),
+            color: createDefaultColorGrade(),
+            audio: createDefaultAudioSettings(),
+            effects: [],
+          };
+          createdId = gap.id;
+          const rebuilt: TimelineClip[] = [];
+          let placed = false;
+          for (const c of primaries) {
+            if (!placed && atTime <= c.startTime + 0.02) {
+              rebuilt.push(gap, c);
+              placed = true;
+            } else {
+              rebuilt.push(c);
+            }
           }
-        }
-        if (!placed) rebuilt.push(gap);
-        let t = 0;
-        const ordered = rebuilt.map((c) => {
-          const out = { ...c, startTime: t };
-          t += c.duration;
-          return out;
-        });
-        return { ...p, clips: [...ordered, ...others] };
-      });
+          if (!placed) rebuilt.push(gap);
+          let t = 0;
+          const ordered = rebuilt.map((c) => {
+            const out = { ...c, startTime: t };
+            t += c.duration;
+            return out;
+          });
+          return { ...p, clips: [...ordered, ...others] };
+        },
+        true,
+        'Insert Gap'
+      );
       return { ...next, selectedClipIds: createdId ? [createdId] : state.selectedClipIds };
     }
 
     case 'BLADE_AT': {
       const cutTime = action.time;
-      return updateProjectWithHistory(state, (p) => {
-        const targets = action.clipId
-          ? p.clips.filter((c) => c.id === action.clipId)
-          : p.clips.filter(
-              (c) =>
-                (state.selectedClipIds.length === 0 ? c.lane === 0 : state.selectedClipIds.includes(c.id)) &&
-                cutTime > c.startTime + 0.1 &&
-                cutTime < c.startTime + c.duration - 0.1
-            );
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          const targets = (
+            action.clipId
+              ? p.clips.filter((c) => c.id === action.clipId)
+              : p.clips.filter(
+                  (c) =>
+                    (state.selectedClipIds.length === 0
+                      ? c.lane === 0
+                      : state.selectedClipIds.includes(c.id)) &&
+                    cutTime > c.startTime + 0.1 &&
+                    cutTime < c.startTime + c.duration - 0.1
+                )
+          ).filter((c) => !isLaneLocked(p, c.lane));
 
-        if (targets.length === 0) return p;
+          if (targets.length === 0) return p;
 
-        let clips = [...p.clips];
-        for (const target of targets) {
-          if (cutTime <= target.startTime + 0.08 || cutTime >= target.startTime + target.duration - 0.08) {
-            continue;
+          let clips = [...p.clips];
+          for (const target of targets) {
+            if (cutTime <= target.startTime + 0.08 || cutTime >= target.startTime + target.duration - 0.08) {
+              continue;
+            }
+            const leftDur = snapToFrame(cutTime - target.startTime, p.fps);
+            const rightDur = snapToFrame(target.duration - leftDur, p.fps);
+            const rightId = uid('clip');
+
+            const leftClip: TimelineClip = { ...target, duration: leftDur };
+            const rightClip: TimelineClip = {
+              ...target,
+              id: rightId,
+              startTime: snapToFrame(target.startTime + leftDur, p.fps),
+              sourceIn: target.sourceIn + leftDur * (target.speed || 1),
+              duration: rightDur,
+            };
+
+            clips = clips.flatMap((c) => (c.id === target.id ? [leftClip, rightClip] : [c]));
+
+            // Re-anchor connected clips whose offset falls in the right half
+            if (target.lane === 0) {
+              clips = clips.map((c) => {
+                if (c.anchorClipId === target.id && (c.anchorOffset ?? 0) >= leftDur) {
+                  return {
+                    ...c,
+                    anchorClipId: rightId,
+                    anchorOffset: snapToFrame((c.anchorOffset ?? 0) - leftDur, p.fps),
+                  };
+                }
+                return c;
+              });
+            }
           }
-          const leftDur = snapToFrame(cutTime - target.startTime, p.fps);
-          const rightDur = snapToFrame(target.duration - leftDur, p.fps);
-          const rightId = uid('clip');
-
-          const leftClip: TimelineClip = { ...target, duration: leftDur };
-          const rightClip: TimelineClip = {
-            ...target,
-            id: rightId,
-            startTime: snapToFrame(target.startTime + leftDur, p.fps),
-            sourceIn: target.sourceIn + leftDur,
-            duration: rightDur,
-          };
-
-          clips = clips.flatMap((c) => (c.id === target.id ? [leftClip, rightClip] : [c]));
-
-          // Re-anchor connected clips whose offset falls in the right half
-          if (target.lane === 0) {
-            clips = clips.map((c) => {
-              if (c.anchorClipId === target.id && (c.anchorOffset ?? 0) >= leftDur) {
-                return {
-                  ...c,
-                  anchorClipId: rightId,
-                  anchorOffset: snapToFrame((c.anchorOffset ?? 0) - leftDur, p.fps),
-                };
-              }
-              return c;
-            });
-          }
-        }
-        return { ...p, clips };
-      });
+          return { ...p, clips };
+        },
+        true,
+        'Blade Clip'
+      );
     }
 
     case 'DELETE_SELECTED': {
       if (state.selectedTransitionId) {
         const trId = state.selectedTransitionId;
-        const next = updateProjectWithHistory(state, (p) => ({
-          ...p,
-          transitions: p.transitions.filter((t) => t.id !== trId),
-        }));
+        const next = updateProjectWithHistory(
+          state,
+          (p) => ({
+            ...p,
+            transitions: p.transitions.filter((t) => t.id !== trId),
+          }),
+          true,
+          'Delete Transition'
+        );
         return { ...next, selectedTransitionId: null };
       }
 
       if (state.selectedClipIds.length === 0) return state;
-      const toDelete = new Set(state.selectedClipIds);
+      const proj = getActiveProject(state);
+      const unlockedIds = state.selectedClipIds.filter((id) => {
+        const clip = proj.clips.find((c) => c.id === id);
+        return clip ? !isLaneLocked(proj, clip.lane) : false;
+      });
+      if (unlockedIds.length === 0) return state;
+
+      const toDelete = new Set(unlockedIds);
       const leaveGap = action.replaceWithGap || state.activeTool === 'position';
 
-      const next = updateProjectWithHistory(state, (p) => {
-        const newClips: TimelineClip[] = [];
-        for (const c of p.clips) {
-          if (toDelete.has(c.id)) {
-            if (leaveGap && c.lane === 0 && c.kind !== 'gap') {
-              newClips.push({
-                id: uid('gap'),
-                assetId: 'gap',
-                name: 'Gap',
-                kind: 'gap',
-                lane: 0,
-                startTime: c.startTime,
-                sourceIn: 0,
-                duration: c.duration,
-                sourceDuration: 3600,
-                speed: 1,
-    reversed: false,
-    transform: createDefaultTransform(),
-                crop: createDefaultCrop(),
-                color: createDefaultColorGrade(),
-                audio: createDefaultAudioSettings(),
-                effects: [],
-              });
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const newClips: TimelineClip[] = [];
+          for (const c of p.clips) {
+            if (toDelete.has(c.id)) {
+              if (leaveGap && c.lane === 0 && c.kind !== 'gap') {
+                newClips.push({
+                  id: uid('gap'),
+                  assetId: 'gap',
+                  name: 'Gap',
+                  kind: 'gap',
+                  lane: 0,
+                  startTime: c.startTime,
+                  sourceIn: 0,
+                  duration: c.duration,
+                  sourceDuration: 3600,
+                  speed: 1,
+                  reversed: false,
+                  transform: createDefaultTransform(),
+                  crop: createDefaultCrop(),
+                  color: createDefaultColorGrade(),
+                  audio: createDefaultAudioSettings(),
+                  effects: [],
+                });
+              }
+              continue;
             }
-            continue;
+            // In FCP, connected clips attached to a deleted primary clip are removed unless gap replaced it or locked
+            if (!leaveGap && c.anchorClipId && toDelete.has(c.anchorClipId) && !isLaneLocked(p, c.lane)) {
+              continue;
+            }
+            newClips.push(c);
           }
-          // In FCP, connected clips attached to a deleted primary clip are removed unless gap replaced it
-          if (!leaveGap && c.anchorClipId && toDelete.has(c.anchorClipId)) {
-            continue;
-          }
-          newClips.push(c);
-        }
-        return { ...p, clips: newClips };
-      });
+          return { ...p, clips: newClips };
+        },
+        true,
+        leaveGap ? 'Replace with Gap' : 'Delete Clips'
+      );
 
       return { ...next, selectedClipIds: [] };
     }
@@ -1114,10 +1387,17 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     case 'TOGGLE_DISABLE_SELECTED': {
       if (state.selectedClipIds.length === 0) return state;
       const ids = new Set(state.selectedClipIds);
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        clips: p.clips.map((c) => (ids.has(c.id) ? { ...c, disabled: !c.disabled } : c)),
-      }));
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) =>
+            ids.has(c.id) && !isLaneLocked(p, c.lane) ? { ...c, disabled: !c.disabled } : c
+          ),
+        }),
+        true,
+        'Toggle Clip Enabled'
+      );
     }
 
     case 'TRIM_CLIP': {
@@ -1127,10 +1407,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
           ...p,
           clips: p.clips.map((c) => {
             if (c.id !== action.clipId) return c;
+            if (isLaneLocked(p, c.lane)) return c;
             const minDur = 0.2;
             if (action.edge === 'right') {
               const maxDur =
-                c.kind === 'gap' || c.kind === 'title' || c.kind === 'generator' || c.kind === 'image'
+                c.kind === 'gap' || c.kind === 'title' || c.kind === 'generator' || c.kind === 'image' || c.freezeFrame
                   ? 300
                   : Math.max(minDur, c.sourceDuration - c.sourceIn);
               const nextDur = snapToFrame(clamp(c.duration + action.deltaSeconds, minDur, maxDur), p.fps);
@@ -1163,32 +1444,43 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
 
     case 'REORDER_PRIMARY_CLIP': {
-      return updateProjectWithHistory(state, (p) => {
-        const primaries = p.clips
-          .filter((c) => c.lane === 0)
-          .sort((a, b) => a.startTime - b.startTime);
-        const others = p.clips.filter((c) => c.lane !== 0);
-        const fromIdx = primaries.findIndex((c) => c.id === action.clipId);
-        if (fromIdx === -1) return p;
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          if (isLaneLocked(p, 0)) return p;
+          const primaries = p.clips
+            .filter((c) => c.lane === 0)
+            .sort((a, b) => a.startTime - b.startTime);
+          const others = p.clips.filter((c) => c.lane !== 0);
+          const fromIdx = primaries.findIndex((c) => c.id === action.clipId);
+          if (fromIdx === -1) return p;
 
-        const [moved] = primaries.splice(fromIdx, 1);
-        const targetIdx = clamp(action.targetIndex, 0, primaries.length);
-        primaries.splice(targetIdx, 0, moved);
+          const [moved] = primaries.splice(fromIdx, 1);
+          const targetIdx = clamp(action.targetIndex, 0, primaries.length);
+          primaries.splice(targetIdx, 0, moved);
 
-        let t = 0;
-        const ordered = primaries.map((c) => {
-          const out = { ...c, startTime: t };
-          t += c.duration;
-          return out;
-        });
-        return { ...p, clips: [...ordered, ...others] };
-      });
+          let t = 0;
+          const ordered = primaries.map((c) => {
+            const out = { ...c, startTime: t };
+            t += c.duration;
+            return out;
+          });
+          return { ...p, clips: [...ordered, ...others] };
+        },
+        true,
+        'Reorder Clip'
+      );
     }
 
     case 'MOVE_CONNECTED_CLIP': {
       return updateProjectWithHistory(
         state,
         (p) => {
+          const existing = p.clips.find((c) => c.id === action.clipId);
+          if (!existing || isLaneLocked(p, existing.lane)) return p;
+          const destLane = action.newLane !== undefined ? action.newLane : existing.lane;
+          if (isLaneLocked(p, destLane)) return p;
+
           const targetTime = Math.max(0, snapToFrame(action.newStartTime, p.fps));
           const anchor = findPrimaryUnderTime(p, targetTime);
           return {
@@ -1198,7 +1490,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
               return {
                 ...c,
                 startTime: targetTime,
-                lane: action.newLane !== undefined ? action.newLane : c.lane,
+                lane: destLane,
                 anchorClipId: anchor?.id,
                 anchorOffset: anchor ? snapToFrame(targetTime - anchor.startTime, p.fps) : 0,
               };
@@ -1274,64 +1566,80 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         state,
         (p) => ({
           ...p,
-          clips: p.clips.map((c) =>
-            c.id === action.clipId && c.generator
-              ? { ...c, generator: { ...c.generator, ...action.patch } }
-              : c
-          ),
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            const base: GeneratorSettings = c.generator || {
+              presetId: 'solid-color',
+              primaryColor: '#12151C',
+              secondaryColor: '#1E293B',
+            };
+            return { ...c, generator: { ...base, ...action.patch } };
+          }),
         }),
         false
       );
 
     case 'TOGGLE_KEYFRAME': {
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        clips: p.clips.map((c) => {
-          if (c.id !== action.clipId) return c;
-          const existing = c.transform.keyframes[action.param] || [];
-          const snappedT = snapToFrame(clamp(action.localTime, 0, c.duration), p.fps);
-          const hitIdx = existing.findIndex((k) => Math.abs(k.time - snappedT) < 0.05);
-          const nextList =
-            hitIdx >= 0
-              ? existing.filter((_, idx) => idx !== hitIdx)
-              : [...existing, { time: snappedT, value: action.value }].sort((a, b) => a.time - b.time);
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            const existing = c.transform.keyframes[action.param] || [];
+            const snappedT = snapToFrame(clamp(action.localTime, 0, c.duration), p.fps);
+            const hitIdx = existing.findIndex((k) => Math.abs(k.time - snappedT) < 0.05);
+            const nextList =
+              hitIdx >= 0
+                ? existing.filter((_, idx) => idx !== hitIdx)
+                : [...existing, { time: snappedT, value: action.value }].sort((a, b) => a.time - b.time);
 
-          return {
-            ...c,
-            transform: {
-              ...c.transform,
-              keyframes: {
-                ...c.transform.keyframes,
-                [action.param]: nextList,
+            return {
+              ...c,
+              transform: {
+                ...c.transform,
+                keyframes: {
+                  ...c.transform.keyframes,
+                  [action.param]: nextList,
+                },
               },
-            },
-          };
+            };
+          }),
         }),
-      }));
+        true,
+        `Toggle ${action.param} Keyframe`
+      );
     }
 
     case 'ADD_EFFECT': {
       const def = EFFECTS_CATALOG.find((e) => e.type === action.effectType);
-      if (!def) return state;
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        clips: p.clips.map((c) => {
-          if (c.id !== action.clipId) return c;
-          return {
-            ...c,
-            effects: [
-              ...c.effects,
-              {
-                id: uid('fx'),
-                type: def.type,
-                name: def.name,
-                enabled: true,
-                intensity: def.defaultIntensity,
-              },
-            ],
-          };
+      const effectName =
+        def?.name || action.effectType.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+      const defaultIntensity = def?.defaultIntensity ?? 50;
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            return {
+              ...c,
+              effects: [
+                ...c.effects,
+                {
+                  id: uid('fx'),
+                  type: action.effectType,
+                  name: effectName,
+                  enabled: true,
+                  intensity: defaultIntensity,
+                },
+              ],
+            };
+          }),
         }),
-      }));
+        true,
+        `Add Effect: ${effectName}`
+      );
     }
 
     case 'UPDATE_EFFECT':
@@ -1343,9 +1651,23 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
             c.id === action.clipId
               ? {
                   ...c,
-                  effects: c.effects.map((fx) =>
-                    fx.id === action.effectId ? { ...fx, ...action.patch } : fx
-                  ),
+                  effects: c.effects.map((fx) => {
+                    if (fx.id !== action.effectId) return fx;
+                    const nextIntensity =
+                      action.patch.intensity !== undefined
+                        ? action.patch.intensity
+                        : action.patch.amount !== undefined
+                          ? action.patch.amount
+                          : fx.intensity;
+                    return {
+                      ...fx,
+                      enabled: action.patch.enabled !== undefined ? action.patch.enabled : fx.enabled,
+                      intensity: clamp(nextIntensity, 0, 100),
+                      params: action.patch.params
+                        ? { ...(fx.params || {}), ...action.patch.params }
+                        : fx.params,
+                    };
+                  }),
                 }
               : c
           ),
@@ -1353,54 +1675,99 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         false
       );
 
+    case 'REORDER_EFFECT':
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            const idx = c.effects.findIndex((fx) => fx.id === action.effectId);
+            if (idx === -1) return c;
+            const nextIdx =
+              action.targetIndex !== undefined
+                ? clamp(action.targetIndex, 0, c.effects.length - 1)
+                : action.direction === 'up'
+                  ? Math.max(0, idx - 1)
+                  : Math.min(c.effects.length - 1, idx + 1);
+            if (nextIdx === idx) return c;
+            const nextEffects = [...c.effects];
+            const [moved] = nextEffects.splice(idx, 1);
+            nextEffects.splice(nextIdx, 0, moved);
+            return { ...c, effects: nextEffects };
+          }),
+        }),
+        true,
+        'Reorder Effect'
+      );
+
     case 'REMOVE_EFFECT':
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        clips: p.clips.map((c) =>
-          c.id === action.clipId
-            ? { ...c, effects: c.effects.filter((fx) => fx.id !== action.effectId) }
-            : c
-        ),
-      }));
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) =>
+            c.id === action.clipId
+              ? { ...c, effects: c.effects.filter((fx) => fx.id !== action.effectId) }
+              : c
+          ),
+        }),
+        true,
+        'Remove Effect'
+      );
 
     case 'ADD_TRANSITION': {
-      const def = TRANSITIONS_CATALOG.find((t) => t.type === action.transitionType) || TRANSITIONS_CATALOG[0];
-      return updateProjectWithHistory(state, (p) => {
-        const primaries = p.clips
-          .filter((c) => c.lane === 0)
-          .sort((a, b) => a.startTime - b.startTime);
-        if (primaries.length < 2) return p;
+      const def = TRANSITIONS_CATALOG.find((t) => t.type === action.transitionType);
+      const trName =
+        def?.name ||
+        action.transitionType.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+      const trDur = clamp(
+        action.duration ?? state.settings.defaultTransitionDuration ?? def?.defaultDuration ?? 0.75,
+        0.15,
+        3.0
+      );
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          if (isLaneLocked(p, 0)) return p;
+          const primaries = p.clips
+            .filter((c) => c.lane === 0)
+            .sort((a, b) => a.startTime - b.startTime);
+          if (primaries.length < 2) return p;
 
-        let targetClipId = action.afterClipId;
-        if (!targetClipId) {
-          // Pick edit point closest to playhead, or after selected clip
-          const selPrimary = primaries.find((c) => state.selectedClipIds.includes(c.id));
-          if (selPrimary && primaries.indexOf(selPrimary) < primaries.length - 1) {
-            targetClipId = selPrimary.id;
-          } else {
-            let bestDist = Infinity;
-            for (let i = 0; i < primaries.length - 1; i++) {
-              const cut = primaries[i].startTime + primaries[i].duration;
-              const d = Math.abs(cut - state.playhead);
-              if (d < bestDist) {
-                bestDist = d;
-                targetClipId = primaries[i].id;
+          let targetClipId = action.afterClipId;
+          if (!targetClipId) {
+            // Pick edit point closest to playhead, or after selected clip
+            const selPrimary = primaries.find((c) => state.selectedClipIds.includes(c.id));
+            if (selPrimary && primaries.indexOf(selPrimary) < primaries.length - 1) {
+              targetClipId = selPrimary.id;
+            } else {
+              let bestDist = Infinity;
+              for (let i = 0; i < primaries.length - 1; i++) {
+                const cut = primaries[i].startTime + primaries[i].duration;
+                const d = Math.abs(cut - state.playhead);
+                if (d < bestDist) {
+                  bestDist = d;
+                  targetClipId = primaries[i].id;
+                }
               }
             }
           }
-        }
-        if (!targetClipId) return p;
+          if (!targetClipId) return p;
 
-        const filtered = p.transitions.filter((t) => t.afterClipId !== targetClipId);
-        const newTr: TimelineTransition = {
-          id: uid('tr'),
-          type: def.type,
-          name: def.name,
-          afterClipId: targetClipId,
-          duration: def.defaultDuration,
-        };
-        return { ...p, transitions: [...filtered, newTr] };
-      });
+          const filtered = p.transitions.filter((t) => t.afterClipId !== targetClipId);
+          const newTr: TimelineTransition = {
+            id: uid('tr'),
+            type: action.transitionType,
+            name: trName,
+            afterClipId: targetClipId,
+            duration: trDur,
+          };
+          return { ...p, transitions: [...filtered, newTr] };
+        },
+        true,
+        `Add Transition: ${trName}`
+      );
     }
 
     case 'UPDATE_TRANSITION':
@@ -1408,133 +1775,221 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         state,
         (p) => ({
           ...p,
-          transitions: p.transitions.map((t) =>
-            t.id === action.transitionId ? { ...t, duration: clamp(action.duration, 0.15, 3.0) } : t
-          ),
+          transitions: p.transitions.map((t) => {
+            if (t.id !== action.transitionId) return t;
+            const patch = action.patch || {};
+            const nextType = patch.type ?? t.type;
+            const catalogHit = patch.type
+              ? TRANSITIONS_CATALOG.find((item) => item.type === patch.type)
+              : undefined;
+            const nextName =
+              patch.name ??
+              (patch.type
+                ? catalogHit?.name ||
+                  patch.type.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())
+                : t.name);
+            const rawDuration =
+              patch.duration !== undefined
+                ? patch.duration
+                : action.duration !== undefined
+                  ? action.duration
+                  : t.duration;
+            return {
+              ...t,
+              type: nextType,
+              name: nextName,
+              duration: clamp(rawDuration, 0.15, 3.0),
+              easing: patch.easing !== undefined ? patch.easing : t.easing,
+              direction: patch.direction !== undefined ? patch.direction : t.direction,
+              params: patch.params ? { ...(t.params || {}), ...patch.params } : t.params,
+            };
+          }),
         }),
         false
       );
 
+    case 'APPLY_TRANSITION_ALL': {
+      const def = TRANSITIONS_CATALOG.find((t) => t.type === action.transitionType);
+      const trName =
+        def?.name ||
+        action.transitionType.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+      const trDur = clamp(
+        action.duration ?? state.settings.defaultTransitionDuration ?? def?.defaultDuration ?? 0.75,
+        0.15,
+        3.0
+      );
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          if (isLaneLocked(p, 0)) return p;
+          const primaries = p.clips
+            .filter((c) => c.lane === 0)
+            .sort((a, b) => a.startTime - b.startTime);
+          if (primaries.length < 2) return p;
+          const transitions: TimelineTransition[] = [];
+          for (let i = 0; i < primaries.length - 1; i++) {
+            transitions.push({
+              id: uid('tr'),
+              type: action.transitionType,
+              name: trName,
+              afterClipId: primaries[i].id,
+              duration: trDur,
+            });
+          }
+          return { ...p, transitions };
+        },
+        true,
+        `Apply ${trName} to All Edits`
+      );
+    }
+
     case 'REMOVE_TRANSITION':
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        transitions: p.transitions.filter((t) => t.id !== action.transitionId),
-      }));
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          transitions: p.transitions.filter((t) => t.id !== action.transitionId),
+        }),
+        true,
+        'Remove Transition'
+      );
 
     case 'ADD_MARKER': {
       const time = action.time ?? state.playhead;
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        markers: [
-          ...p.markers,
-          {
-            id: uid('mk'),
-            time: snapToFrame(time, p.fps),
-            label: action.label || `Marker ${p.markers.length + 1}`,
-            color: action.color || 'blue',
-          },
-        ],
-      }));
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          markers: [
+            ...p.markers,
+            {
+              id: uid('mk'),
+              time: snapToFrame(time, p.fps),
+              label: action.label || `Marker ${p.markers.length + 1}`,
+              color: action.color || 'blue',
+            },
+          ],
+        }),
+        true,
+        'Add Marker'
+      );
     }
 
     case 'REMOVE_MARKER':
-      return updateProjectWithHistory(state, (p) => ({
-        ...p,
-        markers: p.markers.filter((m) => m.id !== action.markerId),
-      }));
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          markers: p.markers.filter((m) => m.id !== action.markerId),
+        }),
+        true,
+        'Remove Marker'
+      );
 
     case 'PUSH_HISTORY': {
       const current = getActiveProject(state);
       return {
         ...state,
-        past: [...state.past.slice(-39), current],
-        future: [],
+        ...pushHistoryEntry(state, current, action.label || 'Edit Parameter'),
       };
     }
 
     case 'BLADE_ALL': {
       const cutTime = action.time;
-      return updateProjectWithHistory(state, (p) => {
-        const targets = p.clips.filter(
-          (c) => cutTime > c.startTime + 0.08 && cutTime < c.startTime + c.duration - 0.08
-        );
-        if (targets.length === 0) return p;
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          const targets = p.clips.filter(
+            (c) =>
+              !isLaneLocked(p, c.lane) &&
+              cutTime > c.startTime + 0.08 &&
+              cutTime < c.startTime + c.duration - 0.08
+          );
+          if (targets.length === 0) return p;
 
-        let clips = [...p.clips];
-        for (const target of targets) {
-          const leftDur = snapToFrame(cutTime - target.startTime, p.fps);
-          const rightDur = snapToFrame(target.duration - leftDur, p.fps);
-          const rightId = uid('clip');
-          const speed = target.speed || 1;
+          let clips = [...p.clips];
+          for (const target of targets) {
+            const leftDur = snapToFrame(cutTime - target.startTime, p.fps);
+            const rightDur = snapToFrame(target.duration - leftDur, p.fps);
+            const rightId = uid('clip');
+            const speed = target.speed || 1;
 
-          const leftClip: TimelineClip = { ...target, duration: leftDur };
-          const rightClip: TimelineClip = {
-            ...target,
-            id: rightId,
-            startTime: snapToFrame(target.startTime + leftDur, p.fps),
-            sourceIn: target.sourceIn + leftDur * speed,
-            duration: rightDur,
-          };
+            const leftClip: TimelineClip = { ...target, duration: leftDur };
+            const rightClip: TimelineClip = {
+              ...target,
+              id: rightId,
+              startTime: snapToFrame(target.startTime + leftDur, p.fps),
+              sourceIn: target.sourceIn + leftDur * speed,
+              duration: rightDur,
+            };
 
-          clips = clips.flatMap((c) => (c.id === target.id ? [leftClip, rightClip] : [c]));
+            clips = clips.flatMap((c) => (c.id === target.id ? [leftClip, rightClip] : [c]));
 
-          if (target.lane === 0) {
-            clips = clips.map((c) => {
-              if (c.anchorClipId === target.id && (c.anchorOffset ?? 0) >= leftDur) {
-                return {
-                  ...c,
-                  anchorClipId: rightId,
-                  anchorOffset: snapToFrame((c.anchorOffset ?? 0) - leftDur, p.fps),
-                };
-              }
-              return c;
-            });
+            if (target.lane === 0) {
+              clips = clips.map((c) => {
+                if (c.anchorClipId === target.id && (c.anchorOffset ?? 0) >= leftDur) {
+                  return {
+                    ...c,
+                    anchorClipId: rightId,
+                    anchorOffset: snapToFrame((c.anchorOffset ?? 0) - leftDur, p.fps),
+                  };
+                }
+                return c;
+              });
+            }
           }
-        }
-        return { ...p, clips };
-      });
+          return { ...p, clips };
+        },
+        true,
+        'Blade All Tracks'
+      );
     }
 
     case 'TRIM_TO_PLAYHEAD': {
       const t = state.playhead;
-      return updateProjectWithHistory(state, (p) => {
-        const target =
-          (state.selectedClipIds.length > 0
-            ? p.clips.find((c) => c.id === state.selectedClipIds[0])
-            : null) ||
-          p.clips.find((c) => c.lane === 0 && t > c.startTime && t < c.startTime + c.duration);
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          const target =
+            (state.selectedClipIds.length > 0
+              ? p.clips.find((c) => c.id === state.selectedClipIds[0])
+              : null) ||
+            p.clips.find((c) => c.lane === 0 && t > c.startTime && t < c.startTime + c.duration);
 
-        if (!target) return p;
-        if (t <= target.startTime + 0.08 || t >= target.startTime + target.duration - 0.08) {
-          return p;
-        }
+          if (!target || isLaneLocked(p, target.lane)) return p;
+          if (t <= target.startTime + 0.08 || t >= target.startTime + target.duration - 0.08) {
+            return p;
+          }
 
-        const speed = target.speed || 1;
-        return {
-          ...p,
-          clips: p.clips.map((c) => {
-            if (c.id !== target.id) return c;
-            if (action.edge === 'start') {
-              const cutAmt = snapToFrame(t - c.startTime, p.fps);
-              const nextDur = Math.max(0.2, snapToFrame(c.duration - cutAmt, p.fps));
-              return {
-                ...c,
-                sourceIn: c.sourceIn + cutAmt * speed,
-                duration: nextDur,
-                ...(c.lane !== 0
-                  ? {
-                      startTime: snapToFrame(t, p.fps),
-                      anchorOffset: (c.anchorOffset ?? 0) + cutAmt,
-                    }
-                  : {}),
-              };
-            } else {
-              const nextDur = Math.max(0.2, snapToFrame(t - c.startTime, p.fps));
-              return { ...c, duration: nextDur };
-            }
-          }),
-        };
-      });
+          const speed = target.speed || 1;
+          return {
+            ...p,
+            clips: p.clips.map((c) => {
+              if (c.id !== target.id) return c;
+              if (action.edge === 'start') {
+                const cutAmt = snapToFrame(t - c.startTime, p.fps);
+                const nextDur = Math.max(0.2, snapToFrame(c.duration - cutAmt, p.fps));
+                return {
+                  ...c,
+                  sourceIn: c.sourceIn + cutAmt * speed,
+                  duration: nextDur,
+                  ...(c.lane !== 0
+                    ? {
+                        startTime: snapToFrame(t, p.fps),
+                        anchorOffset: (c.anchorOffset ?? 0) + cutAmt,
+                      }
+                    : {}),
+                };
+              } else {
+                const nextDur = Math.max(0.2, snapToFrame(t - c.startTime, p.fps));
+                return { ...c, duration: nextDur };
+              }
+            }),
+          };
+        },
+        true,
+        action.edge === 'start' ? 'Trim Start to Playhead' : 'Trim End to Playhead'
+      );
     }
 
     case 'DELETE_TIMELINE_RANGE': {
@@ -1765,35 +2220,112 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     case 'SET_EXPORT_PROGRESS':
       return { ...state, exportProgress: action.progress };
 
+    case 'SET_EXPORT_PROGRESS_INFO':
+      return {
+        ...state,
+        exportProgressInfo: action.info,
+        exportProgress: action.info ? action.info.progress : null,
+      };
+
     case 'UNDO': {
       if (state.past.length === 0) return state;
+      const depth = getUndoDepth(state);
       const previous = state.past[state.past.length - 1];
       const current = getActiveProject(state);
+      const pastLabels = state.historyLabels?.past ?? state.past.map((_, i) => `Edit ${i + 1}`);
+      const futureLabels = state.historyLabels?.future ?? [];
+      const undoneLabel = pastLabels[pastLabels.length - 1] ?? 'Edit';
       return {
         ...state,
         projects: state.projects.map((p) => (p.id === previous.id ? previous : p)),
         past: state.past.slice(0, -1),
-        future: [current, ...state.future.slice(0, 39)],
+        future: [current, ...state.future].slice(0, depth),
+        historyLabels: {
+          past: pastLabels.slice(0, -1),
+          future: [undoneLabel, ...futureLabels].slice(0, depth),
+        },
       };
     }
 
     case 'REDO': {
       if (state.future.length === 0) return state;
+      const depth = getUndoDepth(state);
       const nextProj = state.future[0];
       const current = getActiveProject(state);
+      const pastLabels = state.historyLabels?.past ?? state.past.map((_, i) => `Edit ${i + 1}`);
+      const futureLabels = state.historyLabels?.future ?? state.future.map((_, i) => `Redo ${i + 1}`);
+      const redoneLabel = futureLabels[0] ?? 'Edit';
       return {
         ...state,
         projects: state.projects.map((p) => (p.id === nextProj.id ? nextProj : p)),
-        past: [...state.past, current],
+        past: [...state.past, current].slice(-depth),
         future: state.future.slice(1),
+        historyLabels: {
+          past: [...pastLabels, redoneLabel].slice(-depth),
+          future: futureLabels.slice(1),
+        },
       };
     }
 
-    case 'UPDATE_SETTINGS':
+    case 'JUMP_HISTORY': {
+      const current = getActiveProject(state);
+      const depth = getUndoDepth(state);
+      const pastLabels = state.historyLabels?.past ?? state.past.map((_, i) => `Edit ${i + 1}`);
+      const futureLabels = state.historyLabels?.future ?? state.future.map((_, i) => `Redo ${i + 1}`);
+
+      if (action.stack === 'past') {
+        if (action.index < 0 || action.index >= state.past.length) return state;
+        const targetProj = state.past[action.index];
+        const movedProjects = [...state.past.slice(action.index + 1), current];
+        const movedLabels = [...pastLabels.slice(action.index)];
+        return {
+          ...state,
+          projects: state.projects.map((p) => (p.id === targetProj.id ? targetProj : p)),
+          past: state.past.slice(0, action.index),
+          future: [...movedProjects, ...state.future].slice(0, depth),
+          historyLabels: {
+            past: pastLabels.slice(0, action.index),
+            future: [...movedLabels, ...futureLabels].slice(0, depth),
+          },
+        };
+      } else {
+        if (action.index < 0 || action.index >= state.future.length) return state;
+        const targetProj = state.future[action.index];
+        const movedProjects = [current, ...state.future.slice(0, action.index)];
+        const movedLabels = futureLabels.slice(0, action.index + 1);
+        return {
+          ...state,
+          projects: state.projects.map((p) => (p.id === targetProj.id ? targetProj : p)),
+          past: [...state.past, ...movedProjects].slice(-depth),
+          future: state.future.slice(action.index + 1),
+          historyLabels: {
+            past: [...pastLabels, ...movedLabels].slice(-depth),
+            future: futureLabels.slice(action.index + 1),
+          },
+        };
+      }
+    }
+
+    case 'UPDATE_SETTINGS': {
+      const nextSettings = { ...state.settings, ...action.patch };
+      const depth = Math.max(1, nextSettings.undoDepth || 50);
+      const pastLabels = state.historyLabels?.past ?? state.past.map((_, i) => `Edit ${i + 1}`);
+      const futureLabels = state.historyLabels?.future ?? [];
       return {
         ...state,
-        settings: { ...state.settings, ...action.patch },
+        settings: nextSettings,
+        editInsertMode:
+          action.patch.defaultEditMode !== undefined
+            ? action.patch.defaultEditMode
+            : state.editInsertMode,
+        past: state.past.slice(-depth),
+        future: state.future.slice(0, depth),
+        historyLabels: {
+          past: pastLabels.slice(-depth),
+          future: futureLabels.slice(0, depth),
+        },
       };
+    }
 
     case 'SET_SETTINGS_MODAL':
       return {
@@ -1945,8 +2477,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
       return {
         ...state,
-        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
-        future: [],
+        ...pushHistoryEntry(state, proj, 'Add Caption'),
         selectedCaptionId: cue.id,
         projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
       };
@@ -1979,8 +2510,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
       return {
         ...state,
-        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
-        future: [],
+        ...pushHistoryEntry(state, proj, 'Delete Caption'),
         selectedCaptionId: state.selectedCaptionId === action.captionId ? null : state.selectedCaptionId,
         projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
       };
@@ -1997,8 +2527,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
       return {
         ...state,
-        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
-        future: [],
+        ...pushHistoryEntry(state, proj, 'Import Captions'),
         selectedCaptionId: action.cues[0]?.id ?? state.selectedCaptionId,
         projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
       };
@@ -2048,6 +2577,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         assetId: members[0].assetId,
         name: action.name || `Compound Clip (${members.length})`,
         kind: 'compound',
+        role: 'video',
         lane: 0,
         startTime: minStart,
         sourceIn: 0,
@@ -2072,8 +2602,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
       return {
         ...state,
-        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
-        future: [],
+        ...pushHistoryEntry(state, proj, 'Create Compound Clip'),
         selectedClipIds: [compound.id],
         projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
       };
@@ -2096,8 +2625,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
       return {
         ...state,
-        past: [...state.past.slice(-(state.settings.undoDepth || 50)), proj],
-        future: [],
+        ...pushHistoryEntry(state, proj, 'Break Apart Compound Clip'),
         selectedClipIds: restored.map((c) => c.id),
         projects: state.projects.map((p) => (p.id === proj.id ? updated : p)),
       };
@@ -2108,6 +2636,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       const left = proj.clips.find((c) => c.id === action.leftClipId);
       const right = proj.clips.find((c) => c.id === action.rightClipId);
       if (!left || !right) return state;
+      if (isLaneLocked(proj, left.lane) || isLaneLocked(proj, right.lane)) return state;
 
       const minDur = 0.2;
       const maxDeltaRight = Math.min(left.sourceDuration - left.sourceIn - left.duration, right.duration - minDur);
@@ -2139,6 +2668,8 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
     case 'SLIP_EDIT': {
       const proj = getActiveProject(state);
+      const target = proj.clips.find((c) => c.id === action.clipId);
+      if (!target || isLaneLocked(proj, target.lane)) return state;
       const updated: FcpProject = {
         ...proj,
         clips: proj.clips.map((c) => {
@@ -2179,6 +2710,507 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       }
     }
 
+    case 'UPDATE_LANE_STATE': {
+      const { label, ...restPatch } = action.patch;
+      const normalizedPatch: Partial<LaneState> & Record<string, unknown> = {
+        ...restPatch,
+        ...(label !== undefined && restPatch.name === undefined ? { name: label } : {}),
+      };
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          const prevLane = p.lanes?.[action.lane] || {};
+          return {
+            ...p,
+            lanes: {
+              ...(p.lanes || {}),
+              [action.lane]: {
+                ...prevLane,
+                ...normalizedPatch,
+              },
+            },
+          };
+        },
+        true,
+        `Update Lane ${action.lane}`
+      );
+    }
+
+    case 'SET_CLIP_ROLE': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) =>
+            c.id === action.clipId
+              ? {
+                  ...c,
+                  role: action.role,
+                  ...(action.colorLabel !== undefined ? { colorLabel: action.colorLabel } : {}),
+                }
+              : c
+          ),
+        }),
+        true,
+        `Set Clip Role: ${action.role}`
+      );
+    }
+
+    case 'UPDATE_CLIP_MASK': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            if (action.patch === null) return { ...c, mask: undefined };
+            const base: ClipMask = c.mask || {
+              enabled: true,
+              shape: 'rectangle',
+              x: 0,
+              y: 0,
+              width: 0.6,
+              height: 0.6,
+              rotation: 0,
+              feather: 10,
+              invert: false,
+            };
+            return { ...c, mask: { ...base, ...action.patch } };
+          }),
+        }),
+        false
+      );
+    }
+
+    case 'UPDATE_CLIP_CHROMA_KEY': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            if (action.patch === null) return { ...c, chromaKey: undefined };
+            const base: ClipChromaKey = c.chromaKey || {
+              enabled: true,
+              color: '#00b140',
+              tolerance: 35,
+              softness: 15,
+              spillSuppression: 40,
+              edgeThin: 0,
+            };
+            return { ...c, chromaKey: { ...base, ...action.patch } };
+          }),
+        }),
+        false
+      );
+    }
+
+    case 'UPDATE_CLIP_KEN_BURNS': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            if (action.patch === null) return { ...c, kenBurns: undefined };
+            const base: ClipKenBurns = c.kenBurns || {
+              enabled: true,
+              startRect: { x: 0, y: 0, scale: 1 },
+              endRect: { x: 0, y: 0, scale: 1.15 },
+              easing: 'ease-in-out',
+            };
+            return { ...c, kenBurns: { ...base, ...action.patch } };
+          }),
+        }),
+        false
+      );
+    }
+
+    case 'UPDATE_CLIP_SPEED_RAMP': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            if (action.patch === null) return { ...c, speedRamp: undefined };
+            const base: SpeedRampConfig = c.speedRamp || {
+              enabled: true,
+              preset: 'custom',
+              points: [
+                { time: 0, speed: 1 },
+                { time: 1, speed: 1 },
+              ],
+            };
+            return { ...c, speedRamp: { ...base, ...action.patch } };
+          }),
+        }),
+        false
+      );
+    }
+
+    case 'ADD_AUDIO_KEYFRAME': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            const existing = c.audio.volumeKeyframes || [];
+            const snappedT = snapToFrame(clamp(action.localTime, 0, c.duration), p.fps);
+            const clampedVal = clamp(action.value, -60, 12);
+            const hitIdx = existing.findIndex((k) => Math.abs(k.time - snappedT) < 0.05);
+            const nextList =
+              hitIdx >= 0
+                ? existing.map((k, idx) =>
+                    idx === hitIdx
+                      ? { ...k, time: snappedT, value: clampedVal, easing: action.easing ?? k.easing }
+                      : k
+                  )
+                : [
+                    ...existing,
+                    { time: snappedT, value: clampedVal, easing: action.easing },
+                  ].sort((a, b) => a.time - b.time);
+            return {
+              ...c,
+              audio: { ...c.audio, volumeKeyframes: nextList },
+            };
+          }),
+        }),
+        true,
+        'Add Audio Keyframe'
+      );
+    }
+
+    case 'UPDATE_AUDIO_KEYFRAME': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            const list = [...(c.audio.volumeKeyframes || [])];
+            if (!list[action.index]) return c;
+            const next = { ...list[action.index], ...action.patch };
+            if (next.time !== undefined) next.time = clamp(next.time, 0, c.duration);
+            if (next.value !== undefined) next.value = clamp(next.value, -60, 12);
+            list[action.index] = next;
+            list.sort((a, b) => a.time - b.time);
+            return {
+              ...c,
+              audio: { ...c.audio, volumeKeyframes: list },
+            };
+          }),
+        }),
+        false
+      );
+    }
+
+    case 'DELETE_AUDIO_KEYFRAME': {
+      return updateProjectWithHistory(
+        state,
+        (p) => ({
+          ...p,
+          clips: p.clips.map((c) => {
+            if (c.id !== action.clipId) return c;
+            const list = [...(c.audio.volumeKeyframes || [])];
+            if (action.index < 0 || action.index >= list.length) return c;
+            list.splice(action.index, 1);
+            return {
+              ...c,
+              audio: { ...c.audio, volumeKeyframes: list },
+            };
+          }),
+        }),
+        true,
+        'Delete Audio Keyframe'
+      );
+    }
+
+    case 'INSERT_FREEZE_FRAME': {
+      const proj = getActiveProject(state);
+      const t = state.playhead;
+      const target =
+        (action.clipId ? proj.clips.find((c) => c.id === action.clipId) : null) ||
+        proj.clips.find(
+          (c) =>
+            state.selectedClipIds.includes(c.id) &&
+            t >= c.startTime &&
+            t <= c.startTime + c.duration
+        ) ||
+        proj.clips.find((c) => c.lane === 0 && t >= c.startTime && t <= c.startTime + c.duration);
+      if (!target || isLaneLocked(proj, target.lane)) return state;
+
+      const freezeDur = Math.max(0.2, action.duration ?? state.settings.defaultStillDuration ?? 2.0);
+      const localOffset = clamp(t - target.startTime, 0, target.duration);
+      const frozenSourceIn = clamp(
+        target.sourceIn + localOffset * (target.speed || 1),
+        0,
+        target.sourceDuration
+      );
+      let createdId = '';
+
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const freezeClip: TimelineClip = {
+            ...JSON.parse(JSON.stringify(target)),
+            id: uid('freeze'),
+            name: `${target.name} (Freeze)`,
+            sourceIn: frozenSourceIn,
+            duration: snapToFrame(freezeDur, p.fps),
+            speed: 1,
+            reversed: false,
+            freezeFrame: true,
+            audio: { ...createDefaultAudioSettings(), muted: true },
+          };
+          createdId = freezeClip.id;
+
+          if (target.lane === 0) {
+            const primaries = p.clips
+              .filter((c) => c.lane === 0)
+              .sort((a, b) => a.startTime - b.startTime);
+            const others = p.clips.filter((c) => c.lane !== 0);
+            const rebuilt: TimelineClip[] = [];
+            for (const c of primaries) {
+              if (c.id !== target.id) {
+                rebuilt.push(c);
+                continue;
+              }
+              if (localOffset > 0.08 && localOffset < c.duration - 0.08) {
+                const leftDur = snapToFrame(localOffset, p.fps);
+                const rightDur = snapToFrame(c.duration - leftDur, p.fps);
+                rebuilt.push(
+                  { ...c, duration: leftDur },
+                  freezeClip,
+                  {
+                    ...c,
+                    id: uid('clip'),
+                    startTime: c.startTime + leftDur + freezeClip.duration,
+                    sourceIn: c.sourceIn + leftDur * (c.speed || 1),
+                    duration: rightDur,
+                  }
+                );
+              } else if (localOffset <= 0.08) {
+                rebuilt.push(freezeClip, c);
+              } else {
+                rebuilt.push(c, freezeClip);
+              }
+            }
+            let cursor = 0;
+            const ordered = rebuilt.map((c) => {
+              const out = { ...c, startTime: cursor };
+              cursor += c.duration;
+              return out;
+            });
+            return { ...p, clips: [...ordered, ...others] };
+          }
+
+          const lane = findFreeLane(p, t, freezeClip.duration, 1);
+          const anchor = findPrimaryUnderTime(p, t);
+          freezeClip.lane = lane;
+          freezeClip.startTime = snapToFrame(t, p.fps);
+          freezeClip.anchorClipId = anchor?.id;
+          freezeClip.anchorOffset = anchor ? snapToFrame(t - anchor.startTime, p.fps) : 0;
+          return { ...p, clips: [...p.clips, freezeClip] };
+        },
+        true,
+        'Insert Freeze Frame'
+      );
+
+      return { ...next, selectedClipIds: createdId ? [createdId] : state.selectedClipIds };
+    }
+
+    case 'INSERT_HOLD_SEGMENT': {
+      const proj = getActiveProject(state);
+      const t = state.playhead;
+      const target =
+        (action.clipId ? proj.clips.find((c) => c.id === action.clipId) : null) ||
+        proj.clips.find(
+          (c) =>
+            state.selectedClipIds.includes(c.id) &&
+            t > c.startTime + 0.08 &&
+            t < c.startTime + c.duration - 0.08
+        ) ||
+        proj.clips.find(
+          (c) => c.lane === 0 && t > c.startTime + 0.08 && t < c.startTime + c.duration - 0.08
+        );
+      if (!target || isLaneLocked(proj, target.lane)) return state;
+
+      const holdDur = Math.max(0.2, action.duration ?? 2.0);
+      const localOffset = clamp(t - target.startTime, 0.08, target.duration - 0.08);
+      const holdSourceIn = clamp(
+        target.sourceIn + localOffset * (target.speed || 1),
+        0,
+        target.sourceDuration
+      );
+      let holdId = '';
+
+      const next = updateProjectWithHistory(
+        state,
+        (p) => {
+          const leftDur = snapToFrame(localOffset, p.fps);
+          const rightDur = snapToFrame(target.duration - leftDur, p.fps);
+          const holdClip: TimelineClip = {
+            ...JSON.parse(JSON.stringify(target)),
+            id: uid('hold'),
+            name: `${target.name} (Hold)`,
+            sourceIn: holdSourceIn,
+            duration: snapToFrame(holdDur, p.fps),
+            speed: 1,
+            reversed: false,
+            freezeFrame: true,
+            audio: { ...createDefaultAudioSettings(), muted: true },
+          };
+          holdId = holdClip.id;
+
+          const leftClip: TimelineClip = { ...target, duration: leftDur };
+          const rightClip: TimelineClip = {
+            ...target,
+            id: uid('clip'),
+            startTime: snapToFrame(target.startTime + leftDur + holdClip.duration, p.fps),
+            sourceIn: target.sourceIn + leftDur * (target.speed || 1),
+            duration: rightDur,
+          };
+
+          if (target.lane === 0) {
+            const primaries = p.clips
+              .filter((c) => c.lane === 0)
+              .sort((a, b) => a.startTime - b.startTime)
+              .flatMap((c) => (c.id === target.id ? [leftClip, holdClip, rightClip] : [c]));
+            const others = p.clips.filter((c) => c.lane !== 0);
+            let cursor = 0;
+            const ordered = primaries.map((c) => {
+              const out = { ...c, startTime: cursor };
+              cursor += c.duration;
+              return out;
+            });
+            return { ...p, clips: [...ordered, ...others] };
+          }
+
+          holdClip.startTime = snapToFrame(target.startTime + leftDur, p.fps);
+          return {
+            ...p,
+            clips: p.clips.flatMap((c) =>
+              c.id === target.id ? [leftClip, holdClip, rightClip] : [c]
+            ),
+          };
+        },
+        true,
+        'Insert Hold Segment'
+      );
+
+      return { ...next, selectedClipIds: holdId ? [holdId] : state.selectedClipIds };
+    }
+
+    case 'PLAY_AROUND_EDIT': {
+      const center = action.aroundTime ?? state.playhead;
+      const preRoll = Math.max(0, state.settings.preRollSeconds ?? 2);
+      return {
+        ...state,
+        playhead: Math.max(0, center - preRoll),
+        isPlaying: true,
+        playbackRate: 1,
+      };
+    }
+
+    case 'SET_EDIT_INSERT_MODE': {
+      const normalized = normalizeEditInsertMode(action.mode);
+      return {
+        ...state,
+        editInsertMode: normalized,
+        settings: { ...state.settings, defaultEditMode: normalized },
+      };
+    }
+
+    case 'UPDATE_ASSET_META': {
+      return {
+        ...state,
+        assets: state.assets.map((a) =>
+          a.id === action.assetId ? { ...a, ...action.patch } : a
+        ),
+      };
+    }
+
+    case 'NUDGE_CLIPS': {
+      const proj = getActiveProject(state);
+      const targetIds = new Set(
+        action.clipIds && action.clipIds.length > 0 ? action.clipIds : state.selectedClipIds
+      );
+      if (targetIds.size === 0) return state;
+
+      const defaultFrames = state.settings.nudgeFrames || 1;
+      const frameDelta =
+        action.frames !== undefined
+          ? action.frames
+          : action.direction === 'left'
+            ? -defaultFrames
+            : defaultFrames;
+      if (frameDelta === 0) return state;
+
+      const deltaSec = frameDelta / (proj.fps || 30);
+
+      return updateProjectWithHistory(
+        state,
+        (p) => {
+          const updatedClips = p.clips.map((c) => {
+            if (!targetIds.has(c.id)) return c;
+            if (isLaneLocked(p, c.lane)) return c;
+            if (c.lane !== 0) {
+              const nextStart = Math.max(0, snapToFrame(c.startTime + deltaSec, p.fps));
+              const anchor = findPrimaryUnderTime(p, nextStart);
+              return {
+                ...c,
+                startTime: nextStart,
+                anchorClipId: anchor?.id,
+                anchorOffset: anchor ? snapToFrame(nextStart - anchor.startTime, p.fps) : 0,
+              };
+            }
+            return c;
+          });
+          return { ...p, clips: updatedClips };
+        },
+        true,
+        `Nudge Clips (${frameDelta > 0 ? '+' : ''}${frameDelta}f)`
+      );
+    }
+
+    case 'SAVE_SNAPSHOT': {
+      const proj = getActiveProject(state);
+      const existing = getProjectSnapshots(proj.id);
+      const snapshot: ProjectSnapshot = {
+        id: uid('snap'),
+        name: action.name.trim() || `Snapshot ${existing.length + 1}`,
+        timestamp: Date.now(),
+        project: JSON.parse(JSON.stringify(proj)),
+      };
+      saveProjectSnapshots(proj.id, [snapshot, ...existing].slice(0, 30));
+      return state;
+    }
+
+    case 'RESTORE_SNAPSHOT': {
+      const proj = getActiveProject(state);
+      const existing = getProjectSnapshots(proj.id);
+      const found = existing.find((s) => s.id === action.snapshotId);
+      if (!found) return state;
+      return updateProjectWithHistory(
+        state,
+        () => JSON.parse(JSON.stringify(found.project)) as FcpProject,
+        true,
+        `Restore Snapshot: ${found.name}`
+      );
+    }
+
+    case 'DELETE_SNAPSHOT': {
+      const proj = getActiveProject(state);
+      const existing = getProjectSnapshots(proj.id);
+      saveProjectSnapshots(
+        proj.id,
+        existing.filter((s) => s.id !== action.snapshotId)
+      );
+      return state;
+    }
+
     case 'RESET_DEMO_PROJECT': {
       try {
         localStorage.removeItem(AUTOSAVE_KEY);
@@ -2189,6 +3221,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       return {
         ...fresh,
         settings: state.settings,
+        editInsertMode: state.settings.defaultEditMode,
       };
     }
 
@@ -2242,6 +3275,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return {
             ...base,
             settings,
+            editInsertMode: settings.defaultEditMode,
             projects: normalized,
             activeProjectId:
               saved.activeProjectId && normalized.some((p) => p.id === saved.activeProjectId)
@@ -2253,7 +3287,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore corrupted autosave
     }
-    return { ...base, settings };
+    return { ...base, settings, editInsertMode: settings.defaultEditMode };
   });
 
   // Hydrate persisted imported media assets from IndexedDB on startup
@@ -2301,10 +3335,15 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [state.assets]);
 
-  // Sync Material You theme & UI density attributes to <html> and persist settings
+  // Sync Material You theme, UI density, color working space, live audio monitoring & persist settings
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.settings.theme);
     document.documentElement.setAttribute('data-density', state.settings.uiDensity);
+    document.documentElement.setAttribute('data-colorspace', state.settings.colorSpace);
+    audioEngine.setMonitoringOptions({
+      monitorDim: state.settings.monitorDimEnabled,
+      monitorMono: state.settings.monitoringMode === 'mono',
+    });
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
     } catch {
@@ -2312,9 +3351,10 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [state.settings]);
 
-  // Debounced auto-save whenever projects change (if autoSaveEnabled)
+  // Auto-save whenever projects change, honoring autoSaveEnabled & autoSaveIntervalSec
   useEffect(() => {
     if (!state.settings.autoSaveEnabled) return;
+    const delayMs = Math.max(500, (state.settings.autoSaveIntervalSec || 2) * 1000);
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(
@@ -2324,9 +3364,14 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch {
         // ignore storage quota
       }
-    }, 600);
+    }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [state.projects, state.activeProjectId, state.settings.autoSaveEnabled]);
+  }, [
+    state.projects,
+    state.activeProjectId,
+    state.settings.autoSaveEnabled,
+    state.settings.autoSaveIntervalSec,
+  ]);
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) || state.projects[0],

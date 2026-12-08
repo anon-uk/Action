@@ -14,12 +14,14 @@ interface WaveformCanvasProps {
   muted?: boolean;
   showClipping?: boolean;
   isAudioOnly?: boolean;
+  scale?: 'linear' | 'log' | 'logarithmic';
 }
 
 /**
  * Authentic Final Cut Pro High-Resolution Canvas Audio Waveform:
  * - Retina DPR-scaled dense rectified peaks (1px–1.5px pitch)
  * - Two-tone FCP look: rich emerald RMS inner body + crisp bright peak outline
+ * - Linear or broadcast -48 dB..0 dB logarithmic amplitude scaling
  * - Live volume dB scaling and Fade In / Fade Out envelope shaping
  * - Authentic FCP yellow (-6 dB..0 dB) and crimson-red (>= 0 dB) clipping peak tips
  */
@@ -36,6 +38,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   muted = false,
   showClipping = true,
   isAudioOnly = false,
+  scale = 'linear',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -55,6 +58,8 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const isLog = scale === 'log' || scale === 'logarithmic';
+
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
@@ -63,7 +68,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     ctx.fillStyle = isAudioOnly ? 'rgba(13, 56, 37, 0.92)' : 'rgba(12, 48, 32, 0.9)';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle horizontal -12dB and -6dB guide hairlines on taller audio tracks
+    // Subtle horizontal reference guide hairlines on taller audio tracks
     if (h >= 24) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
       ctx.lineWidth = 1;
@@ -71,6 +76,11 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ctx.beginPath();
       ctx.moveTo(0, yMid);
       ctx.lineTo(w, yMid);
+      if (isLog && h >= 36) {
+        const yNeg6 = Math.round(h - (h - 2) * 0.92 * (42 / 48)) + 0.5;
+        ctx.moveTo(0, yNeg6);
+        ctx.lineTo(w, yNeg6);
+      }
       ctx.stroke();
     }
 
@@ -81,6 +91,8 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
 
     const step = w > 500 ? 1.5 : 1.25;
     const usableH = h - 2;
+    const warnThresh = isLog ? 42 / 48 : 0.72; // -6 dB in log mode
+    const clipThresh = isLog ? 47.5 / 48 : 0.96; // ~0 dB
 
     for (let x = 0; x < w; x += step) {
       const clipFrac = x / w;
@@ -105,8 +117,19 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       }
 
       const amp = rawPeak * gainLin * env;
-      const clampedAmp = Math.min(1.18, amp);
-      const barH = Math.max(1, Math.min(usableH, clampedAmp * usableH * 0.92));
+      let displayAmp: number;
+      if (isLog) {
+        if (amp <= 1e-4) {
+          displayAmp = 0;
+        } else {
+          const db = 20 * Math.log10(Math.max(amp, 1e-4));
+          displayAmp = clamp((db + 48) / 48, 0, 1.12);
+        }
+      } else {
+        displayAmp = Math.min(1.18, amp);
+      }
+
+      const barH = displayAmp <= 0 ? 1 : Math.max(1, Math.min(usableH, displayAmp * usableH * 0.92));
       const rmsH = barH * 0.62;
       const barW = Math.max(1, step - 0.35);
 
@@ -125,15 +148,15 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ctx.fillRect(x, h - rmsH, barW, rmsH);
 
       // 3. Authentic FCP Clipping Peak Highlights (-6dB yellow, >=0dB crimson)
-      if (showClipping && amp > 0.72) {
-        const warnY = h - usableH * 0.72 * 0.92;
+      if (showClipping && displayAmp > warnThresh) {
+        const warnY = h - usableH * warnThresh * 0.92;
         const topY = h - barH;
         const warnH = Math.max(1, warnY - topY);
         ctx.fillStyle = '#f7c948';
         ctx.fillRect(x, topY, barW, warnH);
 
-        if (amp > 0.96) {
-          const clipY = h - usableH * 0.92 * 0.92;
+        if (displayAmp > clipThresh) {
+          const clipY = h - usableH * Math.min(0.95, clipThresh) * 0.92;
           const clipH = Math.max(1.5, clipY - topY);
           ctx.fillStyle = '#ff5257';
           ctx.fillRect(x, topY, barW, clipH);
@@ -155,6 +178,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     muted,
     showClipping,
     isAudioOnly,
+    scale,
   ]);
 
   return (

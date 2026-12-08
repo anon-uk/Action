@@ -7,6 +7,33 @@ export interface TranscribeProgress {
   message: string;
 }
 
+export interface WhisperLanguageOption {
+  code: string;
+  label: string;
+}
+
+export const WHISPER_LANGUAGES: WhisperLanguageOption[] = [
+  { code: 'auto', label: 'Auto-Detect (Multilingual)' },
+  { code: 'en', label: 'English' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'fr', label: 'French' },
+  { code: 'de', label: 'German' },
+  { code: 'ja', label: 'Japanese' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'zh', label: 'Chinese' },
+  { code: 'pt', label: 'Portuguese' },
+  { code: 'it', label: 'Italian' },
+  { code: 'hi', label: 'Hindi' },
+  { code: 'ar', label: 'Arabic' },
+  { code: 'ru', label: 'Russian' },
+  { code: 'nl', label: 'Dutch' },
+  { code: 'pl', label: 'Polish' },
+  { code: 'tr', label: 'Turkish' },
+  { code: 'vi', label: 'Vietnamese' },
+  { code: 'sv', label: 'Swedish' },
+  { code: 'id', label: 'Indonesian' },
+];
+
 type AsrPipeline = (
   audio: Float32Array,
   options?: Record<string, unknown>
@@ -15,17 +42,50 @@ type AsrPipeline = (
   chunks?: Array<{ text: string; timestamp: [number, number | null] }>;
 }>;
 
-const MODEL_IDS: Record<WhisperModelTier, string> = {
+const ENGLISH_MODEL_IDS: Record<WhisperModelTier, string> = {
   tiny: 'onnx-community/whisper-tiny.en',
   base: 'onnx-community/whisper-base.en',
   small: 'onnx-community/whisper-small.en',
 };
 
-const pipelineCache = new Map<WhisperModelTier, Promise<AsrPipeline>>();
+const MULTILINGUAL_MODEL_IDS: Record<WhisperModelTier, string> = {
+  tiny: 'onnx-community/whisper-tiny',
+  base: 'onnx-community/whisper-base',
+  small: 'onnx-community/whisper-small',
+};
+
+const pipelineCache = new Map<string, Promise<AsrPipeline>>();
+
+/**
+ * Resolves the appropriate ONNX Whisper model ID for the requested tier and language.
+ * Uses fast `.en` models for explicit English, and automatically switches to the
+ * multilingual equivalent for `'auto'` or any non-English language.
+ */
+export function resolveWhisperModel(
+  modelTier: WhisperModelTier,
+  language = 'auto'
+): { modelId: string; isMultilingual: boolean; normalizedLanguage: string } {
+  const normalizedLanguage = (language || 'auto').trim().toLowerCase();
+  const isEnglishOnly = normalizedLanguage === 'en' || normalizedLanguage === 'english';
+
+  if (isEnglishOnly) {
+    return {
+      modelId: ENGLISH_MODEL_IDS[modelTier] || ENGLISH_MODEL_IDS.base,
+      isMultilingual: false,
+      normalizedLanguage: 'en',
+    };
+  }
+
+  return {
+    modelId: MULTILINGUAL_MODEL_IDS[modelTier] || MULTILINGUAL_MODEL_IDS.base,
+    isMultilingual: true,
+    normalizedLanguage: normalizedLanguage || 'auto',
+  };
+}
 
 /**
  * Renders the selected clip(s) or full project audio mixdown to 16 kHz mono Float32Array
- * for local on-device Whisper speech recognition.
+ * for local on-device Whisper speech recognition, respecting lane mute/solo states.
  */
 async function render16kMonoAudio(
   project: FcpProject,
@@ -36,8 +96,14 @@ async function render16kMonoAudio(
     throw new Error('OfflineAudioContext is not supported in this browser.');
   }
   const assetMap = new Map(assets.map((a) => [a.id, a]));
+  const lanes = project.lanes || {};
+  const anyLaneSolo = Object.values(lanes).some((l) => Boolean(l?.solo));
+
   const targetClips = project.clips.filter((c) => {
     if (c.disabled || c.audio.muted || c.audio.volumeDb <= -59) return false;
+    const laneState = lanes[c.lane];
+    if (laneState?.muted) return false;
+    if (anyLaneSolo && !laneState?.solo) return false;
     if (clipIds && clipIds.length > 0 && !clipIds.includes(c.id)) return false;
     const asset = assetMap.get(c.assetId);
     return Boolean(asset && asset.hasAudio && asset.srcUrl);
@@ -93,13 +159,12 @@ async function render16kMonoAudio(
 }
 
 async function getWhisperPipeline(
-  modelTier: WhisperModelTier,
+  modelId: string,
+  label: string,
   onProgress: (p: TranscribeProgress) => void
 ): Promise<AsrPipeline> {
-  const existing = pipelineCache.get(modelTier);
+  const existing = pipelineCache.get(modelId);
   if (existing) return existing;
-
-  const modelId = MODEL_IDS[modelTier] || MODEL_IDS.base;
 
   const promise = (async () => {
     const transformers = await import('@huggingface/transformers');
@@ -119,7 +184,7 @@ async function getWhisperPipeline(
             onProgress({
               stage: 'loading-model',
               progress: clamp(info.progress / 100, 0, 1),
-              message: `Loading Whisper ${modelTier.toUpperCase()} on-device (${Math.round(info.progress)}%)…`,
+              message: `Loading Whisper ${label} on-device (${Math.round(info.progress)}%)…`,
             });
           }
         },
@@ -133,24 +198,25 @@ async function getWhisperPipeline(
       return await loadWithDevice('wasm');
     }
   })().catch((err) => {
-    pipelineCache.delete(modelTier);
+    pipelineCache.delete(modelId);
     throw err;
   });
 
-  pipelineCache.set(modelTier, promise);
+  pipelineCache.set(modelId, promise);
   return promise;
 }
 
 /**
- * 100% On-Device / Local Whisper AI Auto-Caption generator.
- * Defaults to whisper-base.en (fast WebGPU/WASM speed + high speech accuracy).
+ * 100% On-Device / Local Whisper AI Auto-Caption generator with multilingual support.
+ * Automatically selects multilingual models when `language` is `'auto'` or non-English.
  */
 export async function transcribeTimelineToCaptions(
   project: FcpProject,
   assets: MediaAsset[],
   onProgress: (p: TranscribeProgress) => void,
   clipIds?: string[],
-  modelTier: WhisperModelTier = 'base'
+  modelTier: WhisperModelTier = 'base',
+  language = 'auto'
 ): Promise<CaptionCue[]> {
   onProgress({
     stage: 'preparing',
@@ -165,25 +231,40 @@ export async function transcribeTimelineToCaptions(
     );
   }
 
+  const { modelId, isMultilingual, normalizedLanguage } = resolveWhisperModel(modelTier, language);
+  const modelLabel = `${modelTier.toUpperCase()}${isMultilingual ? ' Multilingual' : '.en'}`;
+
   onProgress({
     stage: 'loading-model',
     progress: 0.15,
-    message: `Initializing Whisper ${modelTier.toUpperCase()} on-device…`,
+    message: `Initializing Whisper ${modelLabel} on-device…`,
   });
 
-  const asr = await getWhisperPipeline(modelTier, onProgress);
+  const asr = await getWhisperPipeline(modelId, modelLabel, onProgress);
 
   onProgress({
     stage: 'transcribing',
     progress: 0.65,
-    message: 'Transcribing speech on-device…',
+    message:
+      isMultilingual && normalizedLanguage !== 'auto'
+        ? `Transcribing speech (${normalizedLanguage.toUpperCase()}) on-device…`
+        : 'Transcribing speech on-device…',
   });
 
-  const result = await asr(audio.samples, {
+  const pipelineOptions: Record<string, unknown> = {
     return_timestamps: true,
     chunk_length_s: 30,
     stride_length_s: 5,
-  });
+  };
+
+  if (isMultilingual) {
+    pipelineOptions.task = 'transcribe';
+    if (normalizedLanguage && normalizedLanguage !== 'auto') {
+      pipelineOptions.language = normalizedLanguage;
+    }
+  }
+
+  const result = await asr(audio.samples, pipelineOptions);
 
   const cues: CaptionCue[] = [];
   if (Array.isArray(result.chunks) && result.chunks.length > 0) {

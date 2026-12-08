@@ -126,7 +126,9 @@
 }
 
 /* True OLED Pitch-Black Neutral Mode (zero color cast for pro color grading) */
-[data-theme='obsidian'] {
+[data-theme='obsidian'],
+[data-theme='oled'] {
+  color-scheme: dark;
   --md-sys-color-surface-dim: #000000;
   --md-sys-color-surface: #050506;
   --md-sys-color-surface-container-lowest: #000000;
@@ -155,15 +157,29 @@
   --md-sys-color-on-tertiary-container: #ffdf8c;
 }
 
-[data-theme='obsidian'] .fcp-shell {
+[data-theme='obsidian'] .fcp-shell,
+[data-theme='oled'] .fcp-shell {
   background: #000000;
 }
 
-[data-theme='obsidian'] .fcp-viewer-stage {
+[data-theme='obsidian'] .fcp-viewer-stage,
+[data-theme='oled'] .fcp-viewer-stage {
   background: #000000;
 }
 
-[data-theme='obsidian'] .fcp-timecode-display {
+[data-theme='obsidian'] .fcp-pane,
+[data-theme='oled'] .fcp-pane,
+[data-theme='obsidian'] .fcp-topbar,
+[data-theme='oled'] .fcp-topbar,
+[data-theme='obsidian'] .fcp-lower-workspace,
+[data-theme='oled'] .fcp-lower-workspace,
+[data-theme='obsidian'] .fcp-insp-section,
+[data-theme='oled'] .fcp-insp-section {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme='obsidian'] .fcp-timecode-display,
+[data-theme='oled'] .fcp-timecode-display {
   text-shadow: none;
 }
 
@@ -1930,4 +1946,228 @@ input[type='color']::-webkit-color-swatch {
   background: var(--md-sys-color-outline-variant);
   margin: 4px 6px;
 }
+
+/* ==========================================================================
+   Action v2.0 Pro-Studio UI Extensions
+   - Sticky Track / Lane Headers
+   - Marquee Selection Overlay
+   - #f7c948 Magnetic Snap Guide
+   - Hatched Gap Clips & Through-Edit Seam Indicator
+   - Visual Undo History Popover
+   - Category Filter Pills
+   ========================================================================== */
+
+input[type='checkbox'] {
+  color-scheme: dark;
+}
+
+/* Sticky Track / Lane Headers */
+.fcp-track-headers,
+.fcp-tl-track-headers {
+  position: sticky;
+  left: 0;
+  z-index: 16;
+  background: var(--md-sys-color-surface-container-low);
+  border-right: 1px solid var(--md-sys-color-outline-variant);
+  backdrop-filter: blur(8px);
+}
+
+.fcp-track-header,
+.fcp-tl-track-header,
+.fcp-lane-header {
+  position: sticky;
+  left: 0;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 8px;
+  background: rgba(16, 19, 27, 0.92);
+  border-right: 1px solid var(--md-sys-color-outline-variant);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  backdrop-filter: blur(8px);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+[data-theme='obsidian'] .fcp-track-header,
+[data-theme='oled'] .fcp-track-header,
+[data-theme='obsidian'] .fcp-tl-track-header,
+[data-theme='oled'] .fcp-tl-track-header,
+[data-theme='obsidian'] .fcp-lane-header,
+[data-theme='oled'] .fcp-lane-header {
+  background: rgba(8, 8, 10, 0.94);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Marquee Selection Overlay */
+.fcp-marquee-overlay,
+.fcp-marquee-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 24;
+  border: 1.5px solid var(--md-sys-color-primary);
+  background: rgba(168, 199, 250, 0.14);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(168, 199, 250, 0.12);
+}
+
+/* #f7c948 Magnetic Snap Guide */
+.fcp-snap-guide,
+.fcp-tl-snap-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f7c948;
+  box-shadow: 0 0 8px rgba(247, 201, 72, 0.72), 0 0 2px rgba(247, 201, 72, 0.95);
+  pointer-events: none;
+  z-index: 22;
+}
+
+/* Hatched Gap Clips */
+.fcp-gap-clip,
+.fcp-tl-clip.gap {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.03),
+    rgba(255, 255, 255, 0.03) 7px,
+    rgba(0, 0, 0, 0.24) 7px,
+    rgba(0, 0, 0, 0.24) 14px
+  ),
+    var(--md-sys-color-surface-container-lowest);
+  border: 1.5px dashed rgba(208, 224, 255, 0.24);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Through-Edit Seam Indicator */
+.fcp-through-edit-seam,
+.fcp-tl-through-edit {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 4px;
+  transform: translateX(-50%);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(247, 201, 72, 0.9) 0px,
+    rgba(247, 201, 72, 0.9) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  background-size: 2px 100%;
+  background-repeat: no-repeat;
+  background-position: center;
+  z-index: 14;
+  cursor: pointer;
+  transition: filter 0.14s ease, transform 0.14s ease;
+}
+
+.fcp-through-edit-seam:hover,
+.fcp-tl-through-edit:hover {
+  filter: drop-shadow(0 0 4px rgba(247, 201, 72, 0.85));
+}
+
+/* Visual Undo History Popover */
+.fcp-history-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 248px;
+  max-height: 320px;
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 12px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68);
+  padding: 6px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  animation: m3-tab-content-enter 0.16s var(--md-spring-default-spatial) both;
+}
+
+.fcp-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.fcp-history-item:hover {
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.fcp-history-item.active {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: 700;
+}
+
+.fcp-history-item.future {
+  color: var(--fcp-text-muted);
+  opacity: 0.72;
+}
+
+/* Category Filter Pills (Unified 8px Pro-Studio Geometry) */
+.fcp-category-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  scrollbar-width: none;
+}
+
+.fcp-category-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.fcp-cat-pill,
+.fcp-filter-pill {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.fcp-cat-pill:hover,
+.fcp-filter-pill:hover {
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+}
+
+.fcp-cat-pill.active,
+.fcp-filter-pill.active {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
 

@@ -8,7 +8,9 @@ import { TimelinePane } from './components/TimelinePane';
 import { ShareModal } from './components/ShareModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { SettingsModal } from './components/SettingsModal';
-import { getProjectDuration } from './engine/exporter';
+import { exportSingleStillFrame, getProjectDuration } from './engine/exporter';
+import { audioEngine } from './engine/audioEngine';
+import { formatCombo, getEffectiveKeymap, matchShortcut } from './utils/keymaps';
 
 const EditorWorkspace: React.FC = () => {
   const { state, dispatch, activeProject, selectedAsset, selectedClip } = useEditor();
@@ -23,6 +25,14 @@ const EditorWorkspace: React.FC = () => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 1800);
   }, []);
+
+  // Keep live WebAudio monitoring bus synced with Monitor Dim & Stereo/Mono settings
+  useEffect(() => {
+    audioEngine.setMonitoringOptions({
+      monitorDim: state.settings.monitorDimEnabled,
+      monitorMono: state.settings.monitoringMode === 'mono',
+    });
+  }, [state.settings.monitorDimEnabled, state.settings.monitoringMode]);
 
   // Draggable horizontal splitter between Upper Workspace and Magnetic Timeline
   const startVerticalResize = (e: React.MouseEvent) => {
@@ -78,9 +88,13 @@ const EditorWorkspace: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
-  // Global Final Cut Pro Keyboard Shortcuts
+  // Global Pro NLE Keyboard Shortcuts (keymaps.ts preset + custom overrides + pro shortcuts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.body.getAttribute('data-recording-shortcut') === 'true') {
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -92,8 +106,15 @@ const EditorWorkspace: React.FC = () => {
         return;
       }
 
-      const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+
+      // Escape always closes open modals
+      if (e.key === 'Escape') {
+        dispatch({ type: 'SET_SHARE_MODAL', open: false });
+        dispatch({ type: 'SET_SHORTCUTS_MODAL', open: false });
+        dispatch({ type: 'SET_SETTINGS_MODAL', open: false });
+        return;
+      }
 
       // Ctrl+Shift+S => Detach Audio
       if (e.ctrlKey && e.shiftKey && key === 's' && selectedClip && selectedClip.kind === 'video') {
@@ -103,331 +124,437 @@ const EditorWorkspace: React.FC = () => {
         return;
       }
 
-      // Mod shortcuts
-      if (mod) {
-        if (key === 'z') {
-          e.preventDefault();
-          dispatch({ type: e.shiftKey ? 'REDO' : 'UNDO' });
-          showToast(e.shiftKey ? 'Redo (⇧⌘Z)' : 'Undo (⌘Z)');
-          return;
-        }
-        if (key === 'b') {
-          e.preventDefault();
-          if (e.shiftKey) {
-            dispatch({ type: 'BLADE_ALL', time: state.playhead });
-            showToast('Bladed All Tracks (⇧⌘B)');
-          } else {
-            dispatch({ type: 'BLADE_AT', time: state.playhead });
-            showToast('Bladed Clip (⌘B)');
-          }
-          return;
-        }
-        if (key === 'c') {
-          e.preventDefault();
-          dispatch({ type: 'COPY_CLIP' });
-          showToast('Copied Clip (⌘C)');
-          return;
-        }
-        if (key === 'v') {
-          e.preventDefault();
-          if (e.shiftKey) {
-            dispatch({ type: 'PASTE_ATTRIBUTES' });
-            showToast('Pasted Attributes (⇧⌘V)');
-          } else {
-            dispatch({ type: 'PASTE_CLIP' });
-            showToast('Pasted Clip (⌘V)');
-          }
-          return;
-        }
-        if (key === 't') {
-          e.preventDefault();
-          dispatch({ type: 'ADD_TRANSITION', transitionType: 'cross-dissolve' });
-          showToast('Added Cross Dissolve (⌘T)');
-          return;
-        }
-        if (key === 'e') {
-          e.preventDefault();
-          dispatch({ type: 'SET_SHARE_MODAL', open: true });
-          return;
-        }
-        if (key === 'l') {
-          e.preventDefault();
-          dispatch({ type: 'TOGGLE_LOOP' });
-          return;
-        }
-        if (key === '4') {
-          e.preventDefault();
-          dispatch({ type: 'TOGGLE_PANEL', panel: 'inspector' });
-          return;
-        }
-        if (key === '5') {
-          e.preventDefault();
-          dispatch({ type: 'TOGGLE_PANEL', panel: 'effects' });
-          return;
-        }
-        if (key === '7') {
-          e.preventDefault();
-          dispatch({ type: 'TOGGLE_PANEL', panel: 'scopes' });
-          return;
-        }
-        if (key === ',') {
-          e.preventDefault();
-          dispatch({ type: 'SET_SETTINGS_MODAL', open: !state.showSettingsModal });
-          return;
-        }
-        if (key === 'g' && e.shiftKey && state.selectedClipIds[0]) {
-          e.preventDefault();
-          dispatch({ type: 'BREAK_APART_COMPOUND_CLIP', clipId: state.selectedClipIds[0] });
-          showToast('Broke Apart Compound Clip (⇧⌘G)');
-          return;
-        }
-        if (key === '=' || key === '+') {
-          e.preventDefault();
-          dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom * 1.25 });
-          return;
-        }
-        if (key === '-') {
-          e.preventDefault();
-          dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom / 1.25 });
-          return;
-        }
+      // ⌃M => Toggle Monitor Dim (-20 dB)
+      if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && key === 'm') {
+        e.preventDefault();
+        const nextDim = !state.settings.monitorDimEnabled;
+        dispatch({ type: 'UPDATE_SETTINGS', patch: { monitorDimEnabled: nextDim } });
+        showToast(nextDim ? 'Monitor Dim -20 dB: ON (⌃M)' : 'Monitor Dim: OFF (⌃M)');
         return;
       }
 
-      // Control shortcuts (⌃V Video Animation, ⌃' Next Marker, ⌃; Prev Marker)
-      if (e.ctrlKey && !e.metaKey) {
-        if (key === 'v' && state.selectedClipIds[0]) {
+      // ⇧H => Save Current Frame as Still PNG
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyH') {
+        e.preventDefault();
+        void exportSingleStillFrame(activeProject, state.assets, state.playhead, {
+          format: 'png',
+          filename: `${activeProject.name || 'Action'}_Still`,
+        })
+          .then(({ blob, filename }) => {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`Saved Frame Still: ${filename} (⇧H)`);
+          })
+          .catch(() => {
+            showToast('Failed to save still frame');
+          });
+        return;
+      }
+
+      // ⇧1 / ⇧2 / ⇧3 => Edit Insert Mode (All / Video Only / Audio Only)
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.code === 'Digit1') {
           e.preventDefault();
-          dispatch({ type: 'TOGGLE_CLIP_ANIMATION', clipId: state.selectedClipIds[0] });
-          showToast('Toggled Video Animation (⌃V)');
+          dispatch({ type: 'SET_EDIT_INSERT_MODE', mode: 'all' });
+          showToast('Edit Mode: All (Video + Audio) (⇧1)');
           return;
         }
-        if (e.code === 'Quote') {
+        if (e.code === 'Digit2') {
           e.preventDefault();
-          dispatch({ type: 'JUMP_MARKER', direction: 'next' });
+          dispatch({ type: 'SET_EDIT_INSERT_MODE', mode: 'video-only' });
+          showToast('Edit Mode: Video Only (⇧2)');
           return;
         }
-        if (e.code === 'Semicolon') {
+        if (e.code === 'Digit3') {
           e.preventDefault();
-          dispatch({ type: 'JUMP_MARKER', direction: 'prev' });
+          dispatch({ type: 'SET_EDIT_INSERT_MODE', mode: 'audio-only' });
+          showToast('Edit Mode: Audio Only (⇧3)');
           return;
         }
       }
 
-      // Option/Alt shortcuts: ⌥[ Trim Start, ⌥] Trim End, ⌥G New Compound Clip
-      if (e.altKey) {
-        if (e.code === 'BracketLeft') {
-          e.preventDefault();
-          dispatch({ type: 'TRIM_TO_PLAYHEAD', edge: 'start' });
-          showToast('Trimmed Start to Playhead (⌥[)');
-          return;
-        }
-        if (e.code === 'BracketRight') {
-          e.preventDefault();
-          dispatch({ type: 'TRIM_TO_PLAYHEAD', edge: 'end' });
-          showToast('Trimmed End to Playhead (⌥])');
-          return;
-        }
-        if (e.code === 'KeyG' && state.selectedClipIds.length > 0) {
-          e.preventDefault();
-          dispatch({ type: 'CREATE_COMPOUND_CLIP' });
-          showToast('Created Compound Clip (⌥G)');
-          return;
-        }
-      }
+      // Match against active keymap preset + custom user bindings
+      const effectiveMap = getEffectiveKeymap(
+        state.settings.keymapPreset,
+        state.settings.customKeybindings
+      );
+      const matchedCmd = matchShortcut(
+        e,
+        state.settings.keymapPreset,
+        state.settings.customKeybindings
+      );
 
-      // Single-key FCP shortcuts
-      switch (key) {
-        case ' ':
-          e.preventDefault();
-          dispatch({ type: 'SET_PLAYING', isPlaying: !state.isPlaying });
-          break;
-        case 'j':
-          e.preventDefault();
-          dispatch({ type: 'SHUTTLE', direction: 'j' });
-          break;
-        case 'k':
-          e.preventDefault();
-          dispatch({ type: 'SHUTTLE', direction: 'k' });
-          break;
-        case 'l':
-          e.preventDefault();
-          dispatch({ type: 'SHUTTLE', direction: 'l' });
-          break;
+      if (matchedCmd) {
+        const badge = formatCombo(effectiveMap[matchedCmd] ?? '');
+        switch (matchedCmd) {
+          // Transport
+          case 'play-pause':
+            e.preventDefault();
+            dispatch({ type: 'SET_PLAYING', isPlaying: !state.isPlaying });
+            return;
+          case 'shuttle-reverse':
+            e.preventDefault();
+            dispatch({ type: 'SHUTTLE', direction: 'j' });
+            return;
+          case 'shuttle-stop':
+            e.preventDefault();
+            dispatch({ type: 'SHUTTLE', direction: 'k' });
+            return;
+          case 'shuttle-forward':
+            e.preventDefault();
+            dispatch({ type: 'SHUTTLE', direction: 'l' });
+            return;
+          case 'toggle-loop':
+            e.preventDefault();
+            dispatch({ type: 'TOGGLE_LOOP' });
+            return;
+          case 'step-back': {
+            e.preventDefault();
+            const step = 1 / activeProject.fps;
+            dispatch({ type: 'SET_PLAYHEAD', time: Math.max(0, state.playhead - step) });
+            return;
+          }
+          case 'step-forward': {
+            e.preventDefault();
+            const step = 1 / activeProject.fps;
+            dispatch({ type: 'SET_PLAYHEAD', time: state.playhead + step });
+            return;
+          }
+          case 'step-back-10': {
+            e.preventDefault();
+            const step = 10 / activeProject.fps;
+            dispatch({ type: 'SET_PLAYHEAD', time: Math.max(0, state.playhead - step) });
+            return;
+          }
+          case 'step-forward-10': {
+            e.preventDefault();
+            const step = 10 / activeProject.fps;
+            dispatch({ type: 'SET_PLAYHEAD', time: state.playhead + step });
+            return;
+          }
+          case 'play-around':
+            e.preventDefault();
+            dispatch({ type: 'PLAY_AROUND_EDIT' });
+            showToast(`Play Around Edit (${badge})`);
+            return;
+          case 'go-start':
+            e.preventDefault();
+            dispatch({ type: 'SET_PLAYHEAD', time: 0 });
+            return;
+          case 'go-end':
+            e.preventDefault();
+            dispatch({ type: 'SET_PLAYHEAD', time: getProjectDuration(activeProject) });
+            return;
 
-        // Tools: A T P R B Z H
-        case 'a':
-          dispatch({ type: 'SET_TOOL', tool: 'select' });
-          break;
-        case 't':
-          if (e.shiftKey) dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'transform' });
-          else dispatch({ type: 'SET_TOOL', tool: 'trim' });
-          break;
-        case 'c':
-          if (e.shiftKey) dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'crop' });
-          break;
-        case 'p':
-          dispatch({ type: 'SET_TOOL', tool: 'position' });
-          break;
-        case 'r':
-          dispatch({ type: 'SET_TOOL', tool: 'range' });
-          break;
-        case 'b':
-          dispatch({ type: 'SET_TOOL', tool: 'blade' });
-          break;
-        case 'z':
-          if (e.shiftKey) {
+          // Tools
+          case 'tool-select':
+            dispatch({ type: 'SET_TOOL', tool: 'select' });
+            return;
+          case 'tool-trim':
+            dispatch({ type: 'SET_TOOL', tool: 'trim' });
+            return;
+          case 'tool-position':
+            dispatch({ type: 'SET_TOOL', tool: 'position' });
+            return;
+          case 'tool-range':
+            dispatch({ type: 'SET_TOOL', tool: 'range' });
+            return;
+          case 'tool-blade':
+            dispatch({ type: 'SET_TOOL', tool: 'blade' });
+            return;
+          case 'tool-zoom':
+            dispatch({ type: 'SET_TOOL', tool: 'zoom' });
+            return;
+          case 'tool-hand':
+            dispatch({ type: 'SET_TOOL', tool: 'hand' });
+            return;
+
+          // Editing
+          case 'edit-connect':
+            if (selectedAsset) {
+              dispatch({ type: 'EDIT_CONNECT', assetId: selectedAsset.id });
+              showToast(`Connected Clip (${badge})`);
+            }
+            return;
+          case 'edit-insert':
+            if (selectedAsset) {
+              dispatch({ type: 'EDIT_INSERT', assetId: selectedAsset.id });
+              showToast(`Inserted into Storyline (${badge})`);
+            }
+            return;
+          case 'edit-append':
+            if (selectedAsset) {
+              dispatch({ type: 'EDIT_APPEND', assetId: selectedAsset.id });
+              showToast(`Appended to Storyline (${badge})`);
+            }
+            return;
+          case 'edit-overwrite':
+            if (selectedAsset) {
+              dispatch({ type: 'EDIT_OVERWRITE', assetId: selectedAsset.id });
+              showToast(`Overwrote Storyline (${badge})`);
+            }
+            return;
+          case 'blade-at-playhead':
+            e.preventDefault();
+            dispatch({ type: 'BLADE_AT', time: state.playhead });
+            showToast(`Bladed Clip (${badge})`);
+            return;
+          case 'blade-all':
+            e.preventDefault();
+            dispatch({ type: 'BLADE_ALL', time: state.playhead });
+            showToast(`Bladed All Tracks (${badge})`);
+            return;
+          case 'trim-start':
+            e.preventDefault();
+            dispatch({ type: 'TRIM_TO_PLAYHEAD', edge: 'start' });
+            showToast(`Trimmed Start to Playhead (${badge})`);
+            return;
+          case 'trim-end':
+            e.preventDefault();
+            dispatch({ type: 'TRIM_TO_PLAYHEAD', edge: 'end' });
+            showToast(`Trimmed End to Playhead (${badge})`);
+            return;
+          case 'delete-ripple':
+            e.preventDefault();
+            if (state.timelineRange && state.timelineRange.end - state.timelineRange.start > 0.04) {
+              dispatch({ type: 'DELETE_TIMELINE_RANGE' });
+              showToast('Ripple Deleted Range');
+            } else if (state.selectedClipIds.length > 0 || state.selectedTransitionId) {
+              dispatch({ type: 'DELETE_SELECTED', replaceWithGap: false });
+              showToast('Magnetic Ripple Delete');
+            } else if (selectedAsset) {
+              dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'rejected' });
+            }
+            return;
+          case 'delete-gap':
+            e.preventDefault();
+            if (state.selectedClipIds.length > 0 || state.selectedTransitionId) {
+              dispatch({ type: 'DELETE_SELECTED', replaceWithGap: true });
+              showToast(`Replaced with Gap (${badge})`);
+            }
+            return;
+          case 'toggle-disable':
+            dispatch({ type: 'TOGGLE_DISABLE_SELECTED' });
+            return;
+          case 'add-transition':
+            e.preventDefault();
+            dispatch({ type: 'ADD_TRANSITION', transitionType: 'cross-dissolve' });
+            showToast(`Added Cross Dissolve (${badge})`);
+            return;
+          case 'add-marker':
+            dispatch({ type: 'ADD_MARKER' });
+            showToast(`Added Marker (${badge})`);
+            return;
+          case 'copy-clip':
+            e.preventDefault();
+            dispatch({ type: 'COPY_CLIP' });
+            showToast(`Copied Clip (${badge})`);
+            return;
+          case 'paste-clip':
+            e.preventDefault();
+            dispatch({ type: 'PASTE_CLIP' });
+            showToast(`Pasted Clip (${badge})`);
+            return;
+          case 'paste-attributes':
+            e.preventDefault();
+            dispatch({ type: 'PASTE_ATTRIBUTES' });
+            showToast(`Pasted Attributes (${badge})`);
+            return;
+          case 'undo':
+            e.preventDefault();
+            dispatch({ type: 'UNDO' });
+            showToast(`Undo (${badge})`);
+            return;
+          case 'redo':
+            e.preventDefault();
+            dispatch({ type: 'REDO' });
+            showToast(`Redo (${badge})`);
+            return;
+          case 'create-compound':
+            if (state.selectedClipIds.length > 0) {
+              e.preventDefault();
+              dispatch({ type: 'CREATE_COMPOUND_CLIP' });
+              showToast(`Created Compound Clip (${badge})`);
+            }
+            return;
+          case 'break-compound':
+            if (state.selectedClipIds[0]) {
+              e.preventDefault();
+              dispatch({ type: 'BREAK_APART_COMPOUND_CLIP', clipId: state.selectedClipIds[0] });
+              showToast(`Broke Apart Compound Clip (${badge})`);
+            }
+            return;
+          case 'freeze-frame':
+            e.preventDefault();
+            dispatch({ type: 'INSERT_FREEZE_FRAME', clipId: state.selectedClipIds[0] });
+            showToast(`Inserted Freeze Frame (${badge})`);
+            return;
+          case 'toggle-snapping':
+            dispatch({ type: 'TOGGLE_SNAPPING' });
+            return;
+          case 'toggle-skimming':
+            dispatch({ type: 'TOGGLE_SKIMMING' });
+            return;
+          case 'toggle-solo':
+            e.preventDefault();
+            dispatch({ type: 'TOGGLE_SOLO' });
+            return;
+
+          // Navigation
+          case 'prev-edit': {
+            e.preventDefault();
+            const cuts = activeProject.clips
+              .filter((c) => c.lane === 0)
+              .flatMap((c) => [c.startTime, c.startTime + c.duration])
+              .filter((t) => t < state.playhead - 0.04)
+              .sort((a, b) => b - a);
+            dispatch({ type: 'SET_PLAYHEAD', time: cuts[0] ?? 0 });
+            return;
+          }
+          case 'next-edit': {
+            e.preventDefault();
+            const cuts = activeProject.clips
+              .filter((c) => c.lane === 0)
+              .flatMap((c) => [c.startTime, c.startTime + c.duration])
+              .filter((t) => t > state.playhead + 0.04)
+              .sort((a, b) => a - b);
+            if (cuts[0] !== undefined) dispatch({ type: 'SET_PLAYHEAD', time: cuts[0] });
+            return;
+          }
+          case 'prev-marker':
+            e.preventDefault();
+            dispatch({ type: 'JUMP_MARKER', direction: 'prev' });
+            return;
+          case 'next-marker':
+            e.preventDefault();
+            dispatch({ type: 'JUMP_MARKER', direction: 'next' });
+            return;
+          case 'zoom-in':
+            e.preventDefault();
+            dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom * 1.25 });
+            return;
+          case 'zoom-out':
+            e.preventDefault();
+            dispatch({ type: 'SET_ZOOM', zoom: state.timelineZoom / 1.25 });
+            return;
+          case 'zoom-fit': {
+            e.preventDefault();
             const dur = Math.max(4, getProjectDuration(activeProject) + 2);
             dispatch({
               type: 'SET_ZOOM',
               zoom: Math.min(180, Math.max(14, (window.innerWidth - 120) / dur)),
             });
-            showToast('Zoom to Fit (⇧Z)');
-          } else {
-            dispatch({ type: 'SET_TOOL', tool: 'zoom' });
+            showToast(`Zoom to Fit (${badge})`);
+            return;
           }
-          break;
-        case 'h':
-          dispatch({ type: 'SET_TOOL', tool: 'hand' });
-          break;
 
-        // Magnetic Edit Commands: Q W E D
-        case 'q':
-          if (selectedAsset) {
-            dispatch({ type: 'EDIT_CONNECT', assetId: selectedAsset.id });
-            showToast('Connected Clip (Q)');
-          }
-          break;
-        case 'w':
-          if (selectedAsset) {
-            dispatch({ type: 'EDIT_INSERT', assetId: selectedAsset.id });
-            showToast('Inserted into Storyline (W)');
-          }
-          break;
-        case 'e':
-          if (selectedAsset) {
-            dispatch({ type: 'EDIT_APPEND', assetId: selectedAsset.id });
-            showToast('Appended to Storyline (E)');
-          }
-          break;
-        case 'd':
-          if (selectedAsset) {
-            dispatch({ type: 'EDIT_OVERWRITE', assetId: selectedAsset.id });
-            showToast('Overwrote Storyline (D)');
-          }
-          break;
+          // Panels
+          case 'toggle-inspector':
+            e.preventDefault();
+            dispatch({ type: 'TOGGLE_PANEL', panel: 'inspector' });
+            return;
+          case 'toggle-effects':
+            e.preventDefault();
+            dispatch({ type: 'TOGGLE_PANEL', panel: 'effects' });
+            return;
+          case 'toggle-scopes':
+            e.preventDefault();
+            dispatch({ type: 'TOGGLE_PANEL', panel: 'scopes' });
+            return;
+          case 'toggle-animation':
+            if (state.selectedClipIds[0]) {
+              e.preventDefault();
+              dispatch({ type: 'TOGGLE_CLIP_ANIMATION', clipId: state.selectedClipIds[0] });
+              showToast(`Toggled Video Animation (${badge})`);
+            }
+            return;
+          case 'overlay-transform':
+            dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'transform' });
+            return;
+          case 'overlay-crop':
+            dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'crop' });
+            return;
+          case 'open-export':
+            e.preventDefault();
+            dispatch({ type: 'SET_SHARE_MODAL', open: true });
+            return;
+          case 'open-settings':
+            e.preventDefault();
+            dispatch({ type: 'SET_SETTINGS_MODAL', open: !state.showSettingsModal });
+            return;
+          case 'open-shortcuts':
+            dispatch({ type: 'SET_SHORTCUTS_MODAL', open: !state.showShortcutsModal });
+            return;
 
-        // Toggles: S (Skimming), Alt+S (Solo), N (Snapping), V (Disable), M (Marker)
-        case 's':
-          if (e.altKey) dispatch({ type: 'TOGGLE_SOLO' });
-          else dispatch({ type: 'TOGGLE_SKIMMING' });
-          break;
-        case 'n':
-          dispatch({ type: 'TOGGLE_SNAPPING' });
-          break;
-        case 'v':
-          dispatch({ type: 'TOGGLE_DISABLE_SELECTED' });
-          break;
-        case 'm':
-          dispatch({ type: 'ADD_MARKER' });
-          showToast('Added Marker (M)');
-          break;
-
-        // Browser In/Out & Rating: I, O, F, U
-        case 'i':
-          if (selectedAsset) {
-            const t =
-              state.skimmerSource === 'browser' && state.skimmerAssetId === selectedAsset.id
-                ? state.skimmerTime
-                : 0;
-            dispatch({ type: 'SET_ASSET_RANGE', assetId: selectedAsset.id, rangeIn: t });
-          }
-          break;
-        case 'o':
-          if (selectedAsset) {
-            const t =
-              state.skimmerSource === 'browser' && state.skimmerAssetId === selectedAsset.id
-                ? state.skimmerTime
-                : selectedAsset.duration;
-            dispatch({ type: 'SET_ASSET_RANGE', assetId: selectedAsset.id, rangeOut: t });
-          }
-          break;
-        case 'f':
-          if (selectedAsset) {
-            dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'favorite' });
-            showToast('Marked Favorite (F)');
-          }
-          break;
-        case 'u':
-          if (selectedAsset) {
-            dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'none' });
-          }
-          break;
-
-        // Delete / Range Ripple Delete / Replace with Gap
-        case 'backspace':
-        case 'delete':
-          e.preventDefault();
-          if (state.timelineRange && state.timelineRange.end - state.timelineRange.start > 0.04) {
-            dispatch({ type: 'DELETE_TIMELINE_RANGE' });
-            showToast('Ripple Deleted Range');
-          } else if (state.selectedClipIds.length > 0 || state.selectedTransitionId) {
-            dispatch({ type: 'DELETE_SELECTED', replaceWithGap: e.shiftKey });
-            showToast(e.shiftKey ? 'Replaced with Gap (⇧⌫)' : 'Magnetic Ripple Delete');
-          } else if (selectedAsset) {
-            dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'rejected' });
-          }
-          break;
-
-        // Frame & Edit Navigation
-        case 'arrowleft': {
-          e.preventDefault();
-          const step = (e.shiftKey ? 10 : 1) / activeProject.fps;
-          dispatch({ type: 'SET_PLAYHEAD', time: Math.max(0, state.playhead - step) });
-          break;
+          // Audition / Browser
+          case 'mark-in':
+            if (selectedAsset) {
+              const t =
+                state.skimmerSource === 'browser' && state.skimmerAssetId === selectedAsset.id
+                  ? state.skimmerTime
+                  : 0;
+              dispatch({ type: 'SET_ASSET_RANGE', assetId: selectedAsset.id, rangeIn: t });
+            }
+            return;
+          case 'mark-out':
+            if (selectedAsset) {
+              const t =
+                state.skimmerSource === 'browser' && state.skimmerAssetId === selectedAsset.id
+                  ? state.skimmerTime
+                  : selectedAsset.duration;
+              dispatch({ type: 'SET_ASSET_RANGE', assetId: selectedAsset.id, rangeOut: t });
+            }
+            return;
+          case 'rate-favorite':
+            if (selectedAsset) {
+              dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'favorite' });
+              showToast(`Marked Favorite (${badge})`);
+            }
+            return;
+          case 'rate-unrate':
+            if (selectedAsset) {
+              dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'none' });
+            }
+            return;
+          case 'rate-reject':
+            e.preventDefault();
+            if (state.timelineRange && state.timelineRange.end - state.timelineRange.start > 0.04) {
+              dispatch({ type: 'DELETE_TIMELINE_RANGE' });
+              showToast('Ripple Deleted Range');
+            } else if (state.selectedClipIds.length > 0 || state.selectedTransitionId) {
+              dispatch({ type: 'DELETE_SELECTED', replaceWithGap: false });
+              showToast('Magnetic Ripple Delete');
+            } else if (selectedAsset) {
+              dispatch({ type: 'RATE_ASSET', assetId: selectedAsset.id, rating: 'rejected' });
+            }
+            return;
         }
-        case 'arrowright': {
+      }
+
+      // Additional Pro NLE Shortcuts not overridden by preset
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        // `/` => Play Around Edit
+        if (e.code === 'Slash' && !e.shiftKey) {
           e.preventDefault();
-          const step = (e.shiftKey ? 10 : 1) / activeProject.fps;
-          dispatch({ type: 'SET_PLAYHEAD', time: state.playhead + step });
-          break;
+          dispatch({ type: 'PLAY_AROUND_EDIT' });
+          showToast('Play Around Edit (/)');
+          return;
         }
-        case 'arrowup': {
+
+        // `,` / `.` => Nudge selected clips left/right (⇧ for 10×)
+        if ((e.code === 'Comma' || e.code === 'Period') && state.selectedClipIds.length > 0) {
           e.preventDefault();
-          const cuts = activeProject.clips
-            .filter((c) => c.lane === 0)
-            .flatMap((c) => [c.startTime, c.startTime + c.duration])
-            .filter((t) => t < state.playhead - 0.04)
-            .sort((a, b) => b - a);
-          dispatch({ type: 'SET_PLAYHEAD', time: cuts[0] ?? 0 });
-          break;
+          const baseFrames = state.settings.nudgeFrames || 1;
+          const step = e.shiftKey ? baseFrames * 10 : baseFrames;
+          const frames = e.code === 'Comma' ? -step : step;
+          dispatch({ type: 'NUDGE_CLIPS', frames });
+          showToast(`Nudged ${frames > 0 ? `+${frames}` : frames}f`);
+          return;
         }
-        case 'arrowdown': {
-          e.preventDefault();
-          const cuts = activeProject.clips
-            .filter((c) => c.lane === 0)
-            .flatMap((c) => [c.startTime, c.startTime + c.duration])
-            .filter((t) => t > state.playhead + 0.04)
-            .sort((a, b) => a - b);
-          if (cuts[0] !== undefined) dispatch({ type: 'SET_PLAYHEAD', time: cuts[0] });
-          break;
-        }
-        case 'home':
-          e.preventDefault();
-          dispatch({ type: 'SET_PLAYHEAD', time: 0 });
-          break;
-        case 'end':
-          e.preventDefault();
-          dispatch({ type: 'SET_PLAYHEAD', time: getProjectDuration(activeProject) });
-          break;
-        case '?':
-          dispatch({ type: 'SET_SHORTCUTS_MODAL', open: !state.showShortcutsModal });
-          break;
-        case 'escape':
-          dispatch({ type: 'SET_SHARE_MODAL', open: false });
-          dispatch({ type: 'SET_SHORTCUTS_MODAL', open: false });
-          dispatch({ type: 'SET_SETTINGS_MODAL', open: false });
-          break;
       }
     };
 

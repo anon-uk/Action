@@ -3,9 +3,10 @@
  */
 export function formatTimecode(seconds: number, fps = 30): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const frameBase = Math.max(1, Math.round(fps));
   const totalFrames = Math.round(safe * fps);
-  const frames = totalFrames % fps;
-  const totalSeconds = Math.floor(totalFrames / fps);
+  const frames = totalFrames % frameBase;
+  const totalSeconds = Math.floor(totalFrames / frameBase);
   const secs = totalSeconds % 60;
   const totalMinutes = Math.floor(totalSeconds / 60);
   const mins = totalMinutes % 60;
@@ -17,9 +18,10 @@ export function formatTimecode(seconds: number, fps = 30): string {
 
 export function formatShortDuration(seconds: number, fps = 30): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const frameBase = Math.max(1, Math.round(fps));
   const totalFrames = Math.round(safe * fps);
-  const frames = totalFrames % fps;
-  const totalSeconds = Math.floor(totalFrames / fps);
+  const frames = totalFrames % frameBase;
+  const totalSeconds = Math.floor(totalFrames / frameBase);
   const secs = totalSeconds % 60;
   const mins = Math.floor(totalSeconds / 60);
   const pad = (n: number) => String(n).padStart(2, '0');

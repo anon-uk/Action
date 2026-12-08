@@ -15,7 +15,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
-import { GENERATOR_PRESETS, TITLE_PRESETS } from '../utils/catalog';
+import {
+  GENERATOR_CATEGORIES,
+  GENERATOR_PRESETS,
+  TITLE_CATEGORIES,
+  TITLE_PRESETS,
+} from '../utils/catalog';
 import { formatShortDuration } from '../utils/timecode';
 import { importLocalFile } from '../utils/demoMedia';
 import { PresetPreviewThumb } from './PresetPreviewThumb';
@@ -25,6 +30,44 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
   const { state, dispatch, activeProject } = useEditor();
   const [skimmedCardId, setSkimmedCardId] = useState<string | null>(null);
   const [skimmedPct, setSkimmedPct] = useState<number>(0);
+  const [tgTab, setTgTab] = useState<'all' | 'titles' | 'generators'>('all');
+  const [tgSearch, setTgSearch] = useState('');
+  const [titleCategory, setTitleCategory] = useState<string>('All');
+  const [generatorCategory, setGeneratorCategory] = useState<string>('All');
+
+  const editInsertMode = state.editInsertMode ?? 'all';
+
+  const filteredTitles = useMemo(() => {
+    const q = tgSearch.trim().toLowerCase();
+    return TITLE_PRESETS.filter((tp) => {
+      if (titleCategory !== 'All' && tp.category !== titleCategory) return false;
+      if (
+        q &&
+        !tp.name.toLowerCase().includes(q) &&
+        !tp.category.toLowerCase().includes(q) &&
+        !tp.description.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [tgSearch, titleCategory]);
+
+  const filteredGenerators = useMemo(() => {
+    const q = tgSearch.trim().toLowerCase();
+    return GENERATOR_PRESETS.filter((gp) => {
+      if (generatorCategory !== 'All' && gp.category !== generatorCategory) return false;
+      if (
+        q &&
+        !gp.name.toLowerCase().includes(q) &&
+        !gp.category.toLowerCase().includes(q) &&
+        !gp.description.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [tgSearch, generatorCategory]);
 
   const usedAssetIds = useMemo(
     () => new Set(activeProject.clips.map((c) => c.assetId)),
@@ -385,6 +428,30 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                             style={{ left: `${skimmedPct * 100}%` }}
                           />
                         )}
+
+                        {editInsertMode !== 'all' && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 4,
+                              right: 4,
+                              padding: '1px 5px',
+                              borderRadius: 4,
+                              fontSize: 9,
+                              fontWeight: 700,
+                              letterSpacing: '0.02em',
+                              pointerEvents: 'none',
+                              background:
+                                editInsertMode === 'video-only'
+                                  ? 'rgba(56, 189, 248, 0.88)'
+                                  : 'rgba(48, 209, 88, 0.88)',
+                              color: '#090b10',
+                              boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
+                            }}
+                          >
+                            {editInsertMode === 'video-only' ? 'Video Only' : 'Audio Only'}
+                          </div>
+                        )}
                       </div>
 
                       <div className="fcp-filmstrip-meta">
@@ -447,6 +514,24 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
                           }}
                         >
                           {asset.name}
+                          {editInsertMode !== 'all' && (
+                            <span
+                              style={{
+                                marginLeft: 6,
+                                padding: '1px 4px',
+                                borderRadius: 3,
+                                fontSize: 8.5,
+                                fontWeight: 700,
+                                background:
+                                  editInsertMode === 'video-only'
+                                    ? 'rgba(56, 189, 248, 0.22)'
+                                    : 'rgba(48, 209, 88, 0.22)',
+                                color: editInsertMode === 'video-only' ? '#38bdf8' : '#30d158',
+                              }}
+                            >
+                              {editInsertMode === 'video-only' ? 'Video Only' : 'Audio Only'}
+                            </span>
+                          )}
                         </td>
                         <td style={{ padding: '5px 4px', fontFamily: 'var(--font-mono)', fontSize: 10, whiteSpace: 'nowrap' }}>
                           {formatShortDuration(asset.duration, asset.fps)}
@@ -470,47 +555,216 @@ export const BrowserPane: React.FC<{ widthPx?: number }> = ({ widthPx }) => {
             )}
           </div>
         ) : (
-          /* Titles & Generators Browser */
-          <div className="fcp-browser-content" style={{ overflowY: 'auto', padding: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, color: '#a1a1a8', fontWeight: 600 }}>
-              <Type size={13} color="#8b85d6" /> Titles (Double-click or Drag to Timeline)
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))', gap: 8, marginBottom: 16 }}>
-              {TITLE_PRESETS.map((tp) => (
-                <div
-                  key={tp.id}
-                  className="fcp-effect-tile"
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData('application/x-fcp-title', tp.id)}
-                  onDoubleClick={() => dispatch({ type: 'ADD_TITLE_CLIP', presetId: tp.id })}
+          /* Titles & Generators Browser (16 Motion Titles + 10 Generators) */
+          <div className="fcp-browser-content" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+            {/* Search & Tab Bar */}
+            <div
+              className="fcp-browser-subbar"
+              style={{ flexWrap: 'wrap', gap: 6, padding: '6px 10px' }}
+            >
+              <div className="fcp-segmented" style={{ flexShrink: 0 }}>
+                <button
+                  className={tgTab === 'all' ? 'active' : ''}
+                  onClick={() => setTgTab('all')}
+                  style={{ fontSize: 10, padding: '0 7px' }}
                 >
-                  <PresetPreviewThumb spec={{ kind: 'title', title: tp.defaults }} alt={tp.name} />
-                  <div style={{ fontWeight: 600, fontSize: 10.5 }}>{tp.name}</div>
-                  <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{tp.category}</div>
-                </div>
-              ))}
+                  All ({TITLE_PRESETS.length + GENERATOR_PRESETS.length})
+                </button>
+                <button
+                  className={tgTab === 'titles' ? 'active' : ''}
+                  onClick={() => setTgTab('titles')}
+                  style={{ fontSize: 10, padding: '0 7px' }}
+                >
+                  Titles ({TITLE_PRESETS.length})
+                </button>
+                <button
+                  className={tgTab === 'generators' ? 'active' : ''}
+                  onClick={() => setTgTab('generators')}
+                  style={{ fontSize: 10, padding: '0 7px' }}
+                >
+                  Generators ({GENERATOR_PRESETS.length})
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 120 }}>
+                <Search size={12} color="#6e6e76" />
+                <input
+                  id="input-titles-generators-search"
+                  className="fcp-input"
+                  style={{ flex: 1 }}
+                  placeholder="Search titles & generators..."
+                  value={tgSearch}
+                  onChange={(e) => setTgSearch(e.target.value)}
+                />
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, color: '#a1a1a8', fontWeight: 600 }}>
-              <Sparkles size={13} color="#5ac8fa" /> Generators
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))', gap: 8 }}>
-              {GENERATOR_PRESETS.map((gp) => (
-                <div
-                  key={gp.id}
-                  className="fcp-effect-tile"
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData('application/x-fcp-generator', gp.id)}
-                  onDoubleClick={() => dispatch({ type: 'ADD_GENERATOR_CLIP', presetId: gp.id, lane: 0 })}
-                >
-                  <PresetPreviewThumb
-                    spec={{ kind: 'generator', presetId: gp.id, generator: gp.defaults }}
-                    alt={gp.name}
-                  />
-                  <div style={{ fontWeight: 600, fontSize: 10.5 }}>{gp.name}</div>
-                  <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{gp.category}</div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>
+              {/* Titles Section */}
+              {(tgTab === 'all' || tgTab === 'titles') && (
+                <div style={{ marginBottom: tgTab === 'all' ? 16 : 0 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      marginBottom: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#a1a1a8', fontWeight: 600, fontSize: 11 }}>
+                      <Type size={13} color="#8b85d6" />
+                      <span>Motion Titles ({filteredTitles.length})</span>
+                    </div>
+                    <span style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>
+                      Double-click or Drag
+                    </span>
+                  </div>
+
+                  {/* Title Category Filter Pills */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
+                    {(['All', ...TITLE_CATEGORIES] as const).map((cat) => {
+                      const active = titleCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setTitleCategory(cat)}
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 10,
+                            fontWeight: active ? 600 : 500,
+                            border: active
+                              ? '1px solid var(--md-sys-color-primary)'
+                              : '1px solid var(--md-sys-color-outline-variant)',
+                            background: active
+                              ? 'rgba(66, 133, 244, 0.18)'
+                              : 'var(--md-sys-color-surface-container-low)',
+                            color: active
+                              ? 'var(--md-sys-color-primary)'
+                              : 'var(--md-sys-color-on-surface-variant)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filteredTitles.length === 0 ? (
+                    <div style={{ fontSize: 11, color: 'var(--fcp-text-muted)', padding: '8px 0' }}>
+                      No matching titles
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))', gap: 8 }}>
+                      {filteredTitles.map((tp) => (
+                        <div
+                          key={tp.id}
+                          className="fcp-effect-tile"
+                          title={`${tp.name} — ${tp.description}`}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'copy';
+                            e.dataTransfer.setData('application/x-fcp-title', tp.id);
+                            e.dataTransfer.setData('text/plain', `fcp-title:${tp.id}`);
+                          }}
+                          onDoubleClick={() => dispatch({ type: 'ADD_TITLE_CLIP', presetId: tp.id })}
+                        >
+                          <PresetPreviewThumb spec={{ kind: 'title', title: tp.defaults }} alt={tp.name} />
+                          <div style={{ fontWeight: 600, fontSize: 10.5 }}>{tp.name}</div>
+                          <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{tp.category}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              ))}
+              )}
+
+              {/* Generators Section */}
+              {(tgTab === 'all' || tgTab === 'generators') && (
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      marginBottom: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#a1a1a8', fontWeight: 600, fontSize: 11 }}>
+                      <Sparkles size={13} color="#5ac8fa" />
+                      <span>Generators ({filteredGenerators.length})</span>
+                    </div>
+                    <span style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>
+                      Click or Drag to Add
+                    </span>
+                  </div>
+
+                  {/* Generator Category Filter Pills */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
+                    {(['All', ...GENERATOR_CATEGORIES] as const).map((cat) => {
+                      const active = generatorCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setGeneratorCategory(cat)}
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 10,
+                            fontWeight: active ? 600 : 500,
+                            border: active
+                              ? '1px solid var(--md-sys-color-primary)'
+                              : '1px solid var(--md-sys-color-outline-variant)',
+                            background: active
+                              ? 'rgba(66, 133, 244, 0.18)'
+                              : 'var(--md-sys-color-surface-container-low)',
+                            color: active
+                              ? 'var(--md-sys-color-primary)'
+                              : 'var(--md-sys-color-on-surface-variant)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filteredGenerators.length === 0 ? (
+                    <div style={{ fontSize: 11, color: 'var(--fcp-text-muted)', padding: '8px 0' }}>
+                      No matching generators
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))', gap: 8 }}>
+                      {filteredGenerators.map((gp) => (
+                        <div
+                          key={gp.id}
+                          className="fcp-effect-tile"
+                          title={`${gp.name} — ${gp.description}`}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'copy';
+                            e.dataTransfer.setData('application/x-fcp-generator', gp.id);
+                            e.dataTransfer.setData('text/plain', `fcp-generator:${gp.id}`);
+                          }}
+                          onClick={() => dispatch({ type: 'ADD_GENERATOR_CLIP', presetId: gp.id, lane: 0 })}
+                        >
+                          <PresetPreviewThumb
+                            spec={{ kind: 'generator', presetId: gp.id, generator: gp.defaults }}
+                            alt={gp.name}
+                          />
+                          <div style={{ fontWeight: 600, fontSize: 10.5 }}>{gp.name}</div>
+                          <div style={{ fontSize: 9.5, color: 'var(--fcp-text-muted)' }}>{gp.category}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

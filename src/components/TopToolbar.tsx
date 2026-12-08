@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
+  ChevronDown,
   Cloud,
   Download,
   Film,
   FolderPlus,
+  History,
   LayoutGrid,
   Maximize2,
   Palette,
@@ -18,6 +21,7 @@ import {
   Sparkles,
   Type,
   Undo2,
+  Volume1,
 } from 'lucide-react';
 import { useEditor } from '../store/editorStore';
 import { importLocalFile } from '../utils/demoMedia';
@@ -65,8 +69,12 @@ export const TopToolbar: React.FC = () => {
   const { state, dispatch, activeProject } = useEditor();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const appMenuRef = useRef<HTMLDivElement | null>(null);
+  const historyMenuRef = useRef<HTMLDivElement | null>(null);
+  const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const [driveOpen, setDriveOpen] = useState(false);
   const [appMenuOpen, setAppMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [oobeOpen, setOobeOpen] = useState(() => {
     try {
       return !localStorage.getItem(OOBE_STORAGE_KEY);
@@ -76,17 +84,31 @@ export const TopToolbar: React.FC = () => {
   });
 
   const showLabels = state.settings.showToolbarLabels;
+  const editInsertMode = state.editInsertMode ?? state.settings.defaultEditMode ?? 'all';
+  const pastLabels = state.historyLabels?.past ?? state.past.map((_, i) => `Edit ${i + 1}`);
+  const futureLabels = state.historyLabels?.future ?? state.future.map((_, i) => `Redo ${i + 1}`);
 
-  // Close Application Options panel on outside click or Escape
+  // Close open popovers on outside click or Escape
   useEffect(() => {
-    if (!appMenuOpen) return;
+    if (!appMenuOpen && !historyOpen && !projectMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (appMenuRef.current && !appMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (appMenuOpen && appMenuRef.current && !appMenuRef.current.contains(target)) {
         setAppMenuOpen(false);
+      }
+      if (historyOpen && historyMenuRef.current && !historyMenuRef.current.contains(target)) {
+        setHistoryOpen(false);
+      }
+      if (projectMenuOpen && projectMenuRef.current && !projectMenuRef.current.contains(target)) {
+        setProjectMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAppMenuOpen(false);
+      if (e.key === 'Escape') {
+        setAppMenuOpen(false);
+        setHistoryOpen(false);
+        setProjectMenuOpen(false);
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -94,7 +116,7 @@ export const TopToolbar: React.FC = () => {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [appMenuOpen]);
+  }, [appMenuOpen, historyOpen, projectMenuOpen]);
 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -149,7 +171,7 @@ export const TopToolbar: React.FC = () => {
                         color: 'var(--md-sys-color-on-surface-variant)',
                       }}
                     >
-                      v1.2.3
+                      v2.0.0
                     </span>
                   </div>
                   <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)', fontFamily: 'var(--font-mono)' }}>
@@ -388,49 +410,317 @@ export const TopToolbar: React.FC = () => {
         >
           <Redo2 size={13} />
         </button>
+
+        {/* Visual Undo History Popover */}
+        <div ref={historyMenuRef} style={{ position: 'relative' }}>
+          <button
+            id="btn-history-popover"
+            className={`fcp-icon-btn ${historyOpen ? 'active' : ''}`}
+            title={`Edit History (${state.past.length} undo, ${state.future.length} redo)`}
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((v) => !v)}
+          >
+            <History size={13} />
+          </button>
+
+          {historyOpen && (
+            <div
+              className="fcp-app-menu-popover"
+              role="menu"
+              style={{ width: 256, maxHeight: 340, overflowY: 'auto', left: 0 }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '6px 10px 4px',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  color: 'var(--fcp-text-muted)',
+                }}
+              >
+                <span>Edit History</span>
+                <span style={{ fontFamily: 'var(--font-mono)' }}>
+                  {state.past.length} / {state.past.length + state.future.length}
+                </span>
+              </div>
+
+              {state.past.length === 0 && state.future.length === 0 ? (
+                <div
+                  style={{
+                    padding: '12px 10px',
+                    fontSize: 11,
+                    color: 'var(--fcp-text-muted)',
+                    textAlign: 'center',
+                  }}
+                >
+                  No edits recorded yet
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 1, padding: '2px 4px 6px' }}>
+                  {/* Future (Redo) entries shown at top, furthest future first */}
+                  {state.future
+                    .map((_, idx) => ({ idx, label: futureLabels[idx] || `Redo ${idx + 1}` }))
+                    .reverse()
+                    .map((item) => (
+                      <button
+                        key={`future-${item.idx}`}
+                        className="fcp-app-menu-item"
+                        style={{ opacity: 0.62, fontSize: 11 }}
+                        onClick={() => {
+                          dispatch({ type: 'JUMP_HISTORY', stack: 'future', index: item.idx });
+                          setHistoryOpen(false);
+                        }}
+                      >
+                        <Redo2 size={11} />
+                        <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.label}
+                        </span>
+                        <span style={{ fontSize: 9.5, fontFamily: 'var(--font-mono)', opacity: 0.7 }}>Redo</span>
+                      </button>
+                    ))}
+
+                  {/* Current state */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      background: 'rgba(66, 133, 244, 0.16)',
+                      color: 'var(--md-sys-color-primary)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                    }}
+                  >
+                    <Check size={12} />
+                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Current State
+                    </span>
+                    <span style={{ fontSize: 9, fontFamily: 'var(--font-mono)' }}>NOW</span>
+                  </div>
+
+                  {/* Past (Undo) entries, most recent first */}
+                  {state.past
+                    .map((_, idx) => ({ idx, label: pastLabels[idx] || `Edit ${idx + 1}` }))
+                    .reverse()
+                    .map((item) => (
+                      <button
+                        key={`past-${item.idx}`}
+                        className="fcp-app-menu-item"
+                        style={{ fontSize: 11 }}
+                        onClick={() => {
+                          dispatch({ type: 'JUMP_HISTORY', stack: 'past', index: item.idx });
+                          setHistoryOpen(false);
+                        }}
+                      >
+                        <Undo2 size={11} />
+                        <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.label}
+                        </span>
+                        <span style={{ fontSize: 9.5, fontFamily: 'var(--font-mono)', opacity: 0.6 }}>
+                          #{item.idx + 1}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="fcp-toolbar-divider" />
+
+        {/* Edit Insert Mode Compact Pill (All | V | A) */}
+        <div
+          id="toolbar-edit-insert-mode"
+          className="fcp-segmented"
+          title="Edit Insert Mode (All / Video Only / Audio Only)"
+          style={{ flexShrink: 0 }}
+        >
+          {(
+            [
+              ['all', 'All', 'Insert Video + Audio'],
+              ['video-only', 'V', 'Insert Video Only'],
+              ['audio-only', 'A', 'Insert Audio Only'],
+            ] as const
+          ).map(([mode, label, tip]) => (
+            <button
+              key={mode}
+              className={editInsertMode === mode ? 'active' : ''}
+              title={tip}
+              style={{ padding: '0 6px', fontSize: 10.5, fontWeight: 600 }}
+              onClick={() => dispatch({ type: 'SET_EDIT_INSERT_MODE', mode })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Center: Clean Active Project Title & Spec (click to open Sequence Properties) */}
-      <div className="fcp-topbar-group">
-        <button
-          type="button"
-          title="Click to edit Sequence Properties"
-          onClick={() => dispatch({ type: 'SET_SETTINGS_MODAL', open: true, tab: 'project' })}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            background: 'var(--md-sys-color-surface-container-low)',
-            border: '1px solid var(--md-sys-color-outline-variant)',
-            borderRadius: 8,
-            padding: '4px 12px',
-            height: 28,
-            cursor: 'pointer',
-          }}
-        >
-          {state.exportProgress !== null && (
-            <span style={{ color: 'var(--md-sys-color-primary)', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}>
-              Exporting {Math.round(state.exportProgress * 100)}%
-            </span>
-          )}
-          <span
+      {/* Center: Multi-Project Switcher & Active Sequence Spec */}
+      <div className="fcp-topbar-group" style={{ minWidth: 0 }}>
+        <div ref={projectMenuRef} style={{ position: 'relative' }}>
+          <button
+            id="btn-project-switcher"
+            type="button"
+            title="Switch Sequence or Edit Sequence Properties"
+            aria-expanded={projectMenuOpen}
+            onClick={() => setProjectMenuOpen((v) => !v)}
             style={{
-              fontFamily: 'var(--font-display)',
-              fontWeight: 600,
-              color: 'var(--md-sys-color-on-surface)',
-              fontSize: 12,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: 'var(--md-sys-color-surface-container-low)',
+              border: '1px solid var(--md-sys-color-outline-variant)',
+              borderRadius: 8,
+              padding: '4px 10px',
+              height: 28,
+              cursor: 'pointer',
+              maxWidth: 320,
             }}
           >
-            {activeProject.name}
-          </span>
-          <span style={{ color: 'var(--fcp-text-muted)', fontSize: 10, fontFamily: 'var(--font-mono)' }}>
-            {activeProject.width}×{activeProject.height} • {activeProject.fps}p
-          </span>
-        </button>
+            {state.exportProgress !== null && (
+              <span style={{ color: 'var(--md-sys-color-primary)', fontSize: 10.5, fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                {Math.round(state.exportProgress * 100)}%
+              </span>
+            )}
+            <span
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontWeight: 600,
+                color: 'var(--md-sys-color-on-surface)',
+                fontSize: 11.5,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {activeProject.name}
+            </span>
+            <span style={{ color: 'var(--fcp-text-muted)', fontSize: 10, fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+              {activeProject.width}×{activeProject.height} • {activeProject.fps}p
+            </span>
+            <ChevronDown size={12} color="var(--fcp-text-muted)" style={{ flexShrink: 0 }} />
+          </button>
+
+          {projectMenuOpen && (
+            <div
+              className="fcp-app-menu-popover"
+              role="menu"
+              style={{ width: 260, left: '50%', transform: 'translateX(-50%)' }}
+            >
+              <div className="fcp-app-menu-section">Sequences ({state.projects.length})</div>
+              {state.projects.map((proj) => (
+                <button
+                  key={proj.id}
+                  className="fcp-app-menu-item"
+                  onClick={() => {
+                    dispatch({ type: 'SET_ACTIVE_PROJECT', projectId: proj.id });
+                    setProjectMenuOpen(false);
+                  }}
+                >
+                  <Check
+                    size={12}
+                    style={{ opacity: proj.id === activeProject.id ? 1 : 0, color: 'var(--md-sys-color-primary)' }}
+                  />
+                  <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {proj.name}
+                  </span>
+                  <span style={{ fontSize: 9.5, fontFamily: 'var(--font-mono)', color: 'var(--fcp-text-muted)' }}>
+                    {proj.width}×{proj.height}
+                  </span>
+                </button>
+              ))}
+              <div className="fcp-app-menu-divider" />
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  const name = `Sequence ${state.projects.length + 1}`;
+                  dispatch({
+                    type: 'CREATE_PROJECT',
+                    name,
+                    width: state.settings.defaultExportWidth,
+                    height: state.settings.defaultExportHeight,
+                    fps: state.settings.defaultFps,
+                  });
+                  setProjectMenuOpen(false);
+                }}
+              >
+                <FolderPlus size={13} />
+                <span>New Sequence</span>
+              </button>
+              <button
+                className="fcp-app-menu-item"
+                onClick={() => {
+                  dispatch({ type: 'SET_SETTINGS_MODAL', open: true, tab: 'project' });
+                  setProjectMenuOpen(false);
+                }}
+              >
+                <SlidersHorizontal size={13} />
+                <span>Sequence Properties…</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right: Workspace Panels, Cloud, Help, Settings, Export */}
-      <div className="fcp-topbar-group">
+      {/* Right: Monitor Dim/Mono, Workspace Panels, Cloud, Help, Settings, Export */}
+      <div className="fcp-topbar-group" style={{ flexShrink: 0 }}>
+        {/* Compact Monitor Dim (-20 dB) / Mono Quick Toggle */}
+        <div className="fcp-segmented" title="Audio Monitoring Controls" style={{ flexShrink: 0 }}>
+          <button
+            id="btn-monitor-dim"
+            className={state.settings.monitorDimEnabled ? 'active' : ''}
+            title="Monitor Dim (-20 dB)"
+            style={{
+              padding: '0 6px',
+              fontSize: 10,
+              fontFamily: 'var(--font-mono)',
+              fontWeight: 600,
+              gap: 3,
+            }}
+            onClick={() =>
+              dispatch({
+                type: 'UPDATE_SETTINGS',
+                patch: { monitorDimEnabled: !state.settings.monitorDimEnabled },
+              })
+            }
+          >
+            <Volume1 size={11} />
+            <span>DIM</span>
+          </button>
+          <button
+            id="btn-monitor-mono"
+            className={state.settings.monitoringMode === 'mono' ? 'active' : ''}
+            title={
+              state.settings.monitoringMode === 'mono'
+                ? 'Monitoring: Mono (click for Stereo)'
+                : 'Monitoring: Stereo (click for Mono check)'
+            }
+            style={{
+              padding: '0 6px',
+              fontSize: 10,
+              fontFamily: 'var(--font-mono)',
+              fontWeight: 600,
+            }}
+            onClick={() =>
+              dispatch({
+                type: 'UPDATE_SETTINGS',
+                patch: {
+                  monitoringMode: state.settings.monitoringMode === 'mono' ? 'stereo' : 'mono',
+                },
+              })
+            }
+          >
+            {state.settings.monitoringMode === 'mono' ? 'MONO' : 'ST'}
+          </button>
+        </div>
+
         <button
           id="btn-toggle-browser"
           className={`fcp-icon-btn ${state.showBrowser ? 'active' : ''}`}

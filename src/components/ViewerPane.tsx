@@ -1,12 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Camera,
   Crop,
   Maximize2,
   Move,
   Pause,
+  Pipette,
   Play,
   Repeat,
+  Scan,
   SkipBack,
   SkipForward,
   SplitSquareHorizontal,
@@ -20,8 +23,14 @@ import {
   renderTimelineFrame,
 } from '../engine/renderer';
 import { audioEngine, type StereoMeterLevels } from '../engine/audioEngine';
-import { getProjectDuration } from '../engine/exporter';
+import { exportSingleStillFrame, getProjectDuration } from '../engine/exporter';
 import { clamp, formatTimecode, parseTimecode } from '../utils/timecode';
+
+interface PlaybackPerfHud {
+  fps: number;
+  targetFps: number;
+  dropped: number;
+}
 
 export const ViewerPane: React.FC = () => {
   const { state, dispatch, activeProject, selectedClip } = useEditor();
@@ -38,6 +47,10 @@ export const ViewerPane: React.FC = () => {
   const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
   const [editingTc, setEditingTc] = useState(false);
   const [tcDraft, setTcDraft] = useState('');
+  const [perfHud, setPerfHud] = useState<PlaybackPerfHud>({ fps: 0, targetFps: 30, dropped: 0 });
+  const [savingStill, setSavingStill] = useState(false);
+  const [stillToast, setStillToast] = useState<string | null>(null);
+  const [eyedropperHoverHex, setEyedropperHoverHex] = useState<string | null>(null);
 
   // Keep refs for the 60fps animation loop so it never tears down on minor state updates
   const stateRef = useRef(state);
@@ -54,13 +67,79 @@ export const ViewerPane: React.FC = () => {
     });
   }, [state.assets]);
 
+  // Save current viewer frame as PNG still (⇧H)
+  const handleSaveStill = useCallback(async () => {
+    if (savingStill) return;
+    setSavingStill(true);
+    try {
+      const s = stateRef.current;
+      const proj = projectRef.current;
+      const t =
+        !s.isPlaying && s.skimmingEnabled && s.skimmerSource === 'timeline'
+          ? s.skimmerTime
+          : s.playhead;
+      const tcSafe = formatTimecode(t, proj.fps || 30).replace(/:/g, '-');
+      const res = await exportSingleStillFrame(proj, s.assets, t, {
+        width: proj.width || 1920,
+        height: proj.height || 1080,
+        format: 'png',
+        filename: `${proj.name || 'Action'}_${tcSafe}`,
+        burnInCaptions: true,
+      });
+      const url = URL.createObjectURL(res.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2500);
+      setStillToast(`Saved ${res.filename}`);
+      setTimeout(() => setStillToast(null), 2200);
+    } catch {
+      setStillToast('Still capture failed');
+      setTimeout(() => setStillToast(null), 2200);
+    } finally {
+      setSavingStill(false);
+    }
+  }, [savingStill]);
+
+  // Global Shift+H shortcut for Save Frame as Still + Escape to exit eyedropper
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        void handleSaveStill();
+      } else if (e.key === 'Escape' && stateRef.current.viewerOverlay === 'eyedropper') {
+        dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'none' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSaveStill, dispatch]);
+
   // Main 60fps playback & render loop
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let wasPlaying = false;
+    let windowStartTs = lastTs;
+    let windowFrames = 0;
+    let droppedCount = 0;
 
     const loop = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTs) / 1000);
+      const rawDeltaMs = now - lastTs;
+      const dt = Math.min(0.1, rawDeltaMs / 1000);
       lastTs = now;
 
       const s = stateRef.current;
@@ -70,6 +149,29 @@ export const ViewerPane: React.FC = () => {
       let currentTime = s.playhead;
 
       if (s.isPlaying) {
+        if (!wasPlaying) {
+          wasPlaying = true;
+          windowStartTs = now;
+          windowFrames = 0;
+          droppedCount = 0;
+        }
+        windowFrames += 1;
+        const targetFps = Math.max(1, proj.fps || 30);
+        const frameBudgetMs = 1000 / Math.min(60, targetFps);
+        if (rawDeltaMs > frameBudgetMs * 1.55) {
+          droppedCount += Math.max(1, Math.floor(rawDeltaMs / frameBudgetMs) - 1);
+        }
+        if (s.settings.showDroppedFrames && now - windowStartTs >= 250) {
+          const elapsedSec = Math.max(0.001, (now - windowStartTs) / 1000);
+          setPerfHud({
+            fps: windowFrames / elapsedSec,
+            targetFps,
+            dropped: droppedCount,
+          });
+          windowStartTs = now;
+          windowFrames = 0;
+        }
+
         currentTime = s.playhead + dt * s.playbackRate;
         if (currentTime >= projDuration) {
           if (s.loopPlayback) {
@@ -87,6 +189,8 @@ export const ViewerPane: React.FC = () => {
         } else {
           dispatch({ type: 'SET_PLAYHEAD', time: currentTime });
         }
+      } else if (wasPlaying) {
+        wasPlaying = false;
       }
 
       // Sync WebAudio engine (with master limiter setting)
@@ -108,7 +212,10 @@ export const ViewerPane: React.FC = () => {
         if (ctx) {
           const w = canvas.width;
           const h = canvas.height;
-          const renderOpts = s.splitCompareEnabled ? { splitCompareX: s.splitCompareX } : undefined;
+          const renderOpts = {
+            ...(s.splitCompareEnabled ? { splitCompareX: s.splitCompareX } : {}),
+            gamutWarning: s.settings.gamutWarning,
+          };
           if (!s.isPlaying && s.skimmingEnabled && s.skimmerSource === 'browser' && s.skimmerAssetId) {
             const asset = s.assets.find((a) => a.id === s.skimmerAssetId);
             if (asset) {
@@ -138,6 +245,44 @@ export const ViewerPane: React.FC = () => {
 
   const isSkimming = !state.isPlaying && state.skimmingEnabled && state.skimmerSource !== 'none';
   const displayTime = isSkimming ? state.skimmerTime : state.playhead;
+
+  // Compute live viewer canvas backing resolution honoring settings.proxyScale ('full' | 'half' | 'quarter')
+  const proxyScaleFactor =
+    state.settings.proxyScale === 'quarter'
+      ? 0.25
+      : state.settings.proxyScale === 'half'
+        ? 0.5
+        : 1;
+  const qualityCap = state.settings.playbackQuality === 'performance' ? 720 : 1920;
+  const projW = Math.max(320, activeProject.width || 1920);
+  const projH = Math.max(180, activeProject.height || 1080);
+  const canvasWidth = Math.max(240, Math.round(Math.min(qualityCap, projW * proxyScaleFactor) / 2) * 2);
+  const canvasHeight = Math.max(136, Math.round((canvasWidth * (projH / projW)) / 2) * 2);
+
+  // Detect 2-Up Trim Preview edit point when activeTool === 'trim' near a primary cut
+  const activeTrimEditPoint = useMemo(() => {
+    if (state.activeTool !== 'trim') return null;
+    const primary = activeProject.clips
+      .filter((c) => c.lane === 0)
+      .sort((a, b) => a.startTime - b.startTime);
+    if (primary.length < 2) return null;
+    let best: {
+      outClip: typeof primary[number];
+      inClip: typeof primary[number];
+      cutTime: number;
+      dist: number;
+    } | null = null;
+    for (let i = 0; i < primary.length - 1; i++) {
+      const outClip = primary[i];
+      const inClip = primary[i + 1];
+      const cutTime = outClip.startTime + outClip.duration;
+      const dist = Math.abs(displayTime - cutTime);
+      if (dist <= 0.4 && (!best || dist < best.dist)) {
+        best = { outClip, inClip, cutTime, dist };
+      }
+    }
+    return best;
+  }, [state.activeTool, activeProject.clips, displayTime]);
 
   // On-screen drag handler for Transform Reposition (with Snap-to-Center guides)
   const handleOverlayDrag = (e: React.MouseEvent) => {
@@ -270,6 +415,112 @@ export const ViewerPane: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
+  // Sample canvas pixel RGB -> #rrggbb at a pointer event
+  const sampleCanvasHex = useCallback((clientX: number, clientY: number): string | null => {
+    const canvas = canvasRef.current;
+    if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const px = clamp(Math.floor(((clientX - rect.left) / rect.width) * canvas.width), 0, canvas.width - 1);
+    const py = clamp(Math.floor(((clientY - rect.top) / rect.height) * canvas.height), 0, canvas.height - 1);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    try {
+      const data = ctx.getImageData(px, py, 1, 1).data;
+      const toHex = (n: number) => n.toString(16).padStart(2, '0');
+      return `#${toHex(data[0])}${toHex(data[1])}${toHex(data[2])}`;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Interactive Eyedropper click handler -> updates active clip's chromaKey.color
+  const handleEyedropperClick = (e: React.MouseEvent) => {
+    if (state.viewerOverlay !== 'eyedropper') return;
+    e.stopPropagation();
+    e.preventDefault();
+    const hex = sampleCanvasHex(e.clientX, e.clientY);
+    if (!hex) return;
+    const targetClip =
+      selectedClip ||
+      activeProject.clips.find(
+        (c) =>
+          c.kind !== 'audio' &&
+          !c.disabled &&
+          displayTime >= c.startTime &&
+          displayTime < c.startTime + c.duration
+      );
+    if (targetClip) {
+      dispatch({
+        type: 'UPDATE_CLIP_CHROMA_KEY',
+        clipId: targetClip.id,
+        patch: { enabled: true, color: hex },
+      });
+    }
+    setEyedropperHoverHex(null);
+    dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'none' });
+  };
+
+  // Interactive Shape Mask position drag
+  const startMaskMoveDrag = (e: React.MouseEvent) => {
+    if (!selectedClip || !canvasWrapRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = canvasWrapRef.current.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = selectedClip.mask?.x ?? 0;
+    const origY = selectedClip.mask?.y ?? 0;
+    const onMove = (ev: MouseEvent) => {
+      const dxNorm = ((ev.clientX - startX) / Math.max(1, rect.width)) * 2;
+      const dyNorm = ((ev.clientY - startY) / Math.max(1, rect.height)) * 2;
+      const nextX = Number(clamp(origX + dxNorm, -1, 1).toFixed(3));
+      const nextY = Number(clamp(origY + dyNorm, -1, 1).toFixed(3));
+      dispatch({
+        type: 'UPDATE_CLIP_MASK',
+        clipId: selectedClip.id,
+        patch: { enabled: true, x: nextX, y: nextY },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Interactive Shape Mask corner resize drag
+  const startMaskResizeDrag = (e: React.MouseEvent, signX: number, signY: number) => {
+    if (!selectedClip || !canvasWrapRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = canvasWrapRef.current.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origW = selectedClip.mask?.width ?? 0.6;
+    const origH = selectedClip.mask?.height ?? 0.6;
+    const onMove = (ev: MouseEvent) => {
+      const dw = (((ev.clientX - startX) * signX) / Math.max(1, rect.width)) * 2;
+      const dh = (((ev.clientY - startY) * signY) / Math.max(1, rect.height)) * 2;
+      dispatch({
+        type: 'UPDATE_CLIP_MASK',
+        clipId: selectedClip.id,
+        patch: {
+          enabled: true,
+          width: Number(clamp(origW + dw, 0.05, 1).toFixed(3)),
+          height: Number(clamp(origH + dh, 0.05, 1).toFixed(3)),
+        },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   const jumpPrevEdit = () => {
     const cuts = activeProject.clips
       .filter((c) => c.lane === 0)
@@ -369,6 +620,9 @@ export const ViewerPane: React.FC = () => {
             sourceCanvasRef={canvasRef}
             mode={state.scopeMode}
             onModeChange={(mode) => dispatch({ type: 'SET_SCOPE_MODE', mode })}
+            brightness={state.settings.scopeBrightness}
+            units={state.settings.scopeUnits}
+            showSkinToneLine={state.settings.showSkinToneLine}
           />
         )}
         <div
@@ -392,26 +646,168 @@ export const ViewerPane: React.FC = () => {
           className="fcp-viewer-canvas-wrap"
           style={{
             transform: state.viewerZoom === 'fit' ? undefined : `scale(${zoomScale})`,
-            cursor: state.viewerOverlay === 'transform' ? 'move' : 'default',
+            cursor:
+              state.viewerOverlay === 'eyedropper'
+                ? 'crosshair'
+                : state.viewerOverlay === 'transform'
+                  ? 'move'
+                  : 'default',
           }}
           onMouseDown={handleOverlayDrag}
+          onClick={handleEyedropperClick}
+          onMouseMove={(e) => {
+            if (state.viewerOverlay === 'eyedropper') {
+              setEyedropperHoverHex(sampleCanvasHex(e.clientX, e.clientY));
+            }
+          }}
+          onMouseLeave={() => {
+            if (eyedropperHoverHex) setEyedropperHoverHex(null);
+          }}
         >
           <canvas
             ref={canvasRef}
-            width={state.settings.playbackQuality === 'performance' ? 640 : 960}
-            height={
-              Math.round(
-                (state.settings.playbackQuality === 'performance' ? 640 : 960) *
-                  (activeProject.height / Math.max(1, activeProject.width))
-              )
-            }
+            width={canvasWidth}
+            height={canvasHeight}
             className="fcp-viewer-canvas"
           />
+
+          {/* Dropped-Frame / Real-Time FPS HUD Pill */}
+          {state.settings.showDroppedFrames && state.isPlaying && (
+            <div
+              id="viewer-fps-hud"
+              style={{
+                position: 'absolute',
+                left: 8,
+                top: state.splitCompareEnabled ? 34 : 8,
+                zIndex: 18,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '3px 8px',
+                borderRadius: 6,
+                background: 'rgba(10, 12, 16, 0.78)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 10,
+                color: '#e6e8ee',
+                pointerEvents: 'none',
+                backdropFilter: 'blur(6px)',
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background:
+                    perfHud.dropped > 2
+                      ? '#ff4d4f'
+                      : perfHud.dropped > 0
+                        ? '#f5c43d'
+                        : '#30d158',
+                }}
+              />
+              <span>
+                {(perfHud.fps > 0 ? perfHud.fps : perfHud.targetFps).toFixed(1)} / {perfHud.targetFps} fps
+              </span>
+              <span style={{ color: perfHud.dropped > 0 ? '#f5c43d' : 'rgba(230,232,238,0.65)' }}>
+                • {perfHud.dropped} drop
+              </span>
+            </div>
+          )}
 
           {/* Skimmer source indicator */}
           {isSkimming && (
             <div className="fcp-viewer-badge">
               {state.skimmerSource === 'browser' ? 'BROWSER SKIM' : 'TIMELINE SKIM'}
+            </div>
+          )}
+
+          {/* Still Frame Export Toast */}
+          {stillToast && (
+            <div
+              className="fcp-viewer-badge"
+              style={{
+                top: 'auto',
+                bottom: 10,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                color: '#30d158',
+                zIndex: 20,
+              }}
+            >
+              {stillToast}
+            </div>
+          )}
+
+          {/* 2-Up Trim Preview Indicator when Trim Tool is near an Edit Point */}
+          {activeTrimEditPoint && (
+            <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 15 }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: 0,
+                  bottom: 0,
+                  width: 1,
+                  background: 'rgba(245, 196, 61, 0.55)',
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 8,
+                  right: 8,
+                  bottom: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(11, 13, 18, 0.84)',
+                  border: '1px solid rgba(245, 196, 61, 0.45)',
+                  backdropFilter: 'blur(6px)',
+                  fontSize: 10,
+                  fontFamily: 'var(--font-mono)',
+                  color: '#eef0f6',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <span style={{ color: '#f5c43d', fontWeight: 700, flexShrink: 0 }}>OUT TAIL</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>
+                    {activeTrimEditPoint.outClip.name}
+                  </span>
+                  <span style={{ color: 'rgba(238,240,246,0.68)', flexShrink: 0 }}>
+                    {formatTimecode(
+                      activeTrimEditPoint.outClip.sourceIn + activeTrimEditPoint.outClip.duration,
+                      activeProject.fps
+                    )}
+                  </span>
+                </div>
+                <span
+                  style={{
+                    fontSize: 9,
+                    fontWeight: 700,
+                    padding: '1px 6px',
+                    borderRadius: 4,
+                    background: 'rgba(245, 196, 61, 0.2)',
+                    color: '#f5c43d',
+                    flexShrink: 0,
+                  }}
+                >
+                  2-UP TRIM
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <span style={{ color: 'rgba(238,240,246,0.68)', flexShrink: 0 }}>
+                    {formatTimecode(activeTrimEditPoint.inClip.sourceIn, activeProject.fps)}
+                  </span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>
+                    {activeTrimEditPoint.inClip.name}
+                  </span>
+                  <span style={{ color: '#6ab0ff', fontWeight: 700, flexShrink: 0 }}>IN HEAD</span>
+                </div>
+              </div>
             </div>
           )}
 
@@ -668,13 +1064,124 @@ export const ViewerPane: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Interactive Shape Mask Overlay (draggable dashed rectangle/ellipse outline + resize corners) */}
+          {state.viewerOverlay === 'mask' && selectedClip && (() => {
+            const m = selectedClip.mask ?? {
+              enabled: true,
+              shape: 'rectangle' as const,
+              x: 0,
+              y: 0,
+              width: 0.6,
+              height: 0.6,
+              rotation: 0,
+              feather: 10,
+              invert: false,
+            };
+            const cxPct = (0.5 + m.x * 0.5) * 100;
+            const cyPct = (0.5 + m.y * 0.5) * 100;
+            const wPct = clamp(m.width, 0.05, 1) * 100;
+            const hPct = clamp(m.height, 0.05, 1) * 100;
+            return (
+              <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 13 }}>
+                <div
+                  onMouseDown={startMaskMoveDrag}
+                  title="Drag to position Shape Mask"
+                  style={{
+                    position: 'absolute',
+                    left: `${cxPct - wPct / 2}%`,
+                    top: `${cyPct - hPct / 2}%`,
+                    width: `${wPct}%`,
+                    height: `${hPct}%`,
+                    border: '2px dashed #38bdf8',
+                    borderRadius: m.shape === 'ellipse' ? '50%' : 4,
+                    transform: m.rotation ? `rotate(${m.rotation}deg)` : undefined,
+                    boxShadow: '0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.45)',
+                    cursor: 'move',
+                    pointerEvents: 'auto',
+                  }}
+                >
+                  {(
+                    [
+                      ['top', 'left', -1, -1, 'nwse-resize'],
+                      ['top', 'right', 1, -1, 'nesw-resize'],
+                      ['bottom', 'left', -1, 1, 'nesw-resize'],
+                      ['bottom', 'right', 1, 1, 'nwse-resize'],
+                    ] as const
+                  ).map(([vPos, hPos, sx, sy, cursor]) => (
+                    <div
+                      key={`mask-${vPos}-${hPos}`}
+                      onMouseDown={(e) => startMaskResizeDrag(e, sx, sy)}
+                      title="Drag corner to resize Shape Mask"
+                      style={{
+                        position: 'absolute',
+                        [vPos]: -5,
+                        [hPos]: -5,
+                        width: 10,
+                        height: 10,
+                        borderRadius: '50%',
+                        background: '#ffffff',
+                        border: '2px solid #38bdf8',
+                        cursor,
+                        pointerEvents: 'auto',
+                      }}
+                    />
+                  ))}
+                </div>
+                <div
+                  className="fcp-viewer-badge"
+                  style={{
+                    color: '#38bdf8',
+                    top: 'auto',
+                    bottom: 10,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                  }}
+                >
+                  MASK ({m.shape === 'ellipse' ? 'Ellipse' : 'Rect'}) • X:{Math.round(m.x * 100)}% Y:{Math.round(m.y * 100)}% • {Math.round(m.width * 100)}×{Math.round(m.height * 100)}%
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Interactive Eyedropper Mode Indicator */}
+          {state.viewerOverlay === 'eyedropper' && (
+            <div
+              className="fcp-viewer-badge"
+              style={{
+                top: 'auto',
+                bottom: 10,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                color: '#4ade80',
+                zIndex: 18,
+              }}
+            >
+              <span
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 3,
+                  border: '1px solid rgba(255,255,255,0.6)',
+                  background: eyedropperHoverHex || '#00b140',
+                  display: 'inline-block',
+                }}
+              />
+              <span>
+                Click canvas to pick Chroma Key color{eyedropperHoverHex ? ` (${eyedropperHoverHex.toUpperCase()})` : ''} • Esc to cancel
+              </span>
+            </div>
+          )}
         </div>
       </div>
       </div>
 
       {/* Authentic FCP Viewer Bottom Transport & Timecode Dashboard */}
       <div className="fcp-viewer-bottom">
-        {/* Left: Transform / Crop Overlays */}
+        {/* Left: Transform / Crop / Mask / Eyedropper / Save Still */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
           <button
             id="btn-viewer-transform"
@@ -691,6 +1198,31 @@ export const ViewerPane: React.FC = () => {
             onClick={() => dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'crop' })}
           >
             <Crop size={13} />
+          </button>
+          <button
+            id="btn-viewer-mask"
+            className={`fcp-icon-btn ${state.viewerOverlay === 'mask' ? 'active' : ''}`}
+            title="Shape Mask On-Screen Controls"
+            onClick={() => dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'mask' })}
+          >
+            <Scan size={13} />
+          </button>
+          <button
+            id="btn-viewer-eyedropper"
+            className={`fcp-icon-btn ${state.viewerOverlay === 'eyedropper' ? 'active' : ''}`}
+            title="Chroma Key Color Eyedropper"
+            onClick={() => dispatch({ type: 'SET_VIEWER_OVERLAY', mode: 'eyedropper' })}
+          >
+            <Pipette size={13} />
+          </button>
+          <button
+            id="btn-save-still"
+            className="fcp-icon-btn"
+            title="Save Frame as Still PNG (⇧H)"
+            disabled={savingStill}
+            onClick={() => void handleSaveStill()}
+          >
+            <Camera size={13} />
           </button>
         </div>
 
