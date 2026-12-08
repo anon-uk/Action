@@ -21,6 +21,7 @@ interface OobeSetupModalProps {
 }
 
 const THEMES: { id: ThemeSeed; name: string; desc: string; swatch: string }[] = [
+  { id: 'fcp', name: 'Final Cut Pro', desc: 'Authentic pro graphite', swatch: '#2c2c2e' },
   { id: 'obsidian', name: 'OLED Black', desc: 'Pure neutral darkroom', swatch: '#121215' },
   { id: 'indigo', name: 'Pixel Indigo', desc: 'Crisp studio blue', swatch: '#8ab4f8' },
   { id: 'sage', name: 'Botanical Sage', desc: 'Calm green accent', swatch: '#82dbb0' },
@@ -59,7 +60,7 @@ const WHISPER_TIERS: { id: WhisperModelTier; name: string; badge: string; desc: 
 export const OobeSetupModal: React.FC<OobeSetupModalProps> = ({ open, onClose }) => {
   const { state, dispatch } = useEditor();
   const [step, setStep] = useState(0);
-  const [startMode, setStartMode] = useState<'demo' | 'blank'>('demo');
+  const [startMode, setStartMode] = useState<'demo' | 'blank'>('blank');
   const [selectedWorkflow, setSelectedWorkflow] = useState('web-1080');
 
   if (!open) return null;
@@ -435,7 +436,7 @@ export const OobeSetupModal: React.FC<OobeSetupModalProps> = ({ open, onClose })
                 >
                   <span style={{ fontWeight: 600, fontSize: 12.5 }}>Start Clean Sequence</span>
                   <span style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)', textAlign: 'left' }}>
-                    Create an empty magnetic timeline ready for your own imported video, audio, and photos.
+                    Start with an empty media browser and timeline—no sample media—ready for your own footage.
                   </span>
                 </button>
               </div>

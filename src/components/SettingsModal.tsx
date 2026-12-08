@@ -68,6 +68,7 @@ type SettingsTab =
   | 'storage';
 
 const THEME_OPTIONS: { id: ThemeSeed; name: string; color: string }[] = [
+  { id: 'fcp', name: 'Final Cut Pro Graphite', color: '#2c2c2e' },
   { id: 'obsidian', name: 'OLED Black (Neutral)', color: '#141417' },
   { id: 'indigo', name: 'Pixel Indigo', color: '#8ab4f8' },
   { id: 'coral', name: 'Studio Coral', color: '#ffb2be' },

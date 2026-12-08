@@ -43,7 +43,7 @@ import {
   createDefaultSettings,
   createDefaultTransform,
 } from '../types/editor';
-import { createDemoAssets } from '../utils/demoMedia';
+import { createDemoAssets, isDemoAsset } from '../utils/demoMedia';
 import {
   EFFECTS_CATALOG,
   GENERATOR_PRESETS,
@@ -799,9 +799,37 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
 
     case 'CREATE_PROJECT': {
+      // Remove built-in sample/demo media so starting a new project never includes sample clips,
+      // while preserving any real media or projects the user has already imported/created.
+      const userAssets = state.assets.filter((a) => !isDemoAsset(a));
+      const userAssetEventIds = new Set(userAssets.map((a) => a.eventId));
+      const demoEventIds = new Set(['event_coastal_doc', 'event_broll']);
+
+      const remainingEvents = state.library.events.filter(
+        (ev) => !demoEventIds.has(ev.id) || userAssetEventIds.has(ev.id)
+      );
+
+      let targetEventId =
+        remainingEvents.some((ev) => ev.id === state.activeEventId)
+          ? state.activeEventId
+          : remainingEvents[0]?.id;
+
+      let nextEvents = remainingEvents;
+      if (!targetEventId) {
+        const cleanEvent = {
+          id: uid('event'),
+          name: 'Project Media',
+          keywords: [] as string[],
+        };
+        nextEvents = [cleanEvent];
+        targetEventId = cleanEvent.id;
+      }
+
+      const remainingProjects = state.projects.filter((p) => p.id !== 'proj_main_cut');
+
       const newProj: FcpProject = {
         id: uid('proj'),
-        eventId: state.activeEventId,
+        eventId: targetEventId,
         name: action.name.trim() || 'Untitled Project',
         width: action.width || state.settings.defaultExportWidth || 1920,
         height: action.height || state.settings.defaultExportHeight || 1080,
@@ -812,10 +840,24 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       };
       return {
         ...state,
-        projects: [...state.projects, newProj],
+        library: {
+          ...state.library,
+          events: nextEvents,
+        },
+        assets: userAssets,
+        activeEventId: targetEventId,
+        activeSmartCollection: null,
+        activeKeywordFilter: null,
+        selectedAssetId: null,
+        projects: [...remainingProjects, newProj],
         activeProjectId: newProj.id,
         playhead: 0,
+        isPlaying: false,
         selectedClipIds: [],
+        selectedTransitionId: null,
+        past: [],
+        future: [],
+        historyLabels: { past: [], future: [] },
       };
     }
 

@@ -6,13 +6,10 @@ import {
   ChevronDown,
   Columns2,
   CornerRightUp,
-  Eye,
-  EyeOff,
   Gauge,
   Hand,
   Headphones,
   Layers,
-  Link2,
   ListTree,
   Lock,
   Magnet,
@@ -52,7 +49,7 @@ import type {
   TimelineTool,
 } from '../types/editor';
 
-const HEADER_W = 148;
+const HEADER_W = 0;
 const CAPTIONS_LANE_KEY = 999;
 
 const TOOLS: { id: TimelineTool; label: string; key: string; icon: React.ReactNode }[] = [
@@ -69,8 +66,8 @@ const ROLE_META: Record<ClipRole, { label: string; short: string; color: string;
   dialogue: { label: 'Dialogue', short: 'DLG', color: '#60a5fa', bg: 'rgba(59, 130, 246, 0.28)' },
   music: { label: 'Music', short: 'MUS', color: '#4ade80', bg: 'rgba(34, 197, 94, 0.28)' },
   effects: { label: 'SFX', short: 'SFX', color: '#2dd4bf', bg: 'rgba(20, 184, 166, 0.28)' },
-  video: { label: 'Video', short: 'VID', color: '#c084fc', bg: 'rgba(168, 85, 247, 0.28)' },
-  titles: { label: 'Titles', short: 'TTL', color: '#c084fc', bg: 'rgba(168, 85, 247, 0.28)' },
+  video: { label: 'Video', short: 'VID', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.28)' },
+  titles: { label: 'Titles', short: 'TTL', color: '#a78bfa', bg: 'rgba(139, 92, 246, 0.28)' },
 };
 
 const ALL_ROLES: ClipRole[] = ['video', 'dialogue', 'music', 'effects', 'titles'];
@@ -97,6 +94,8 @@ export const TimelinePane: React.FC = () => {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const srtInputRef = useRef<HTMLInputElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [indexTab, setIndexTab] = useState<'clips' | 'tags' | 'roles'>('clips');
+  const [indexSearch, setIndexSearch] = useState('');
 
   const [dragHoverClipId, setDragHoverClipId] = useState<string | null>(null);
   const [isTimelineDragOver, setIsTimelineDragOver] = useState(false);
@@ -1327,37 +1326,243 @@ export const TimelinePane: React.FC = () => {
       {/* Timeline Main Area */}
       <div className="fcp-timeline-main">
         {state.showTimelineIndex && (
-          <aside className="fcp-timeline-index">
-            <div className="fcp-pane-header">
-              <span style={{ fontWeight: 600, fontSize: 11 }}>Timeline Index</span>
-              <span style={{ fontSize: 10, color: 'var(--fcp-text-muted)' }}>
-                {activeProject.clips.length} clips
-              </span>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: 6 }}>
-              {activeProject.clips
-                .slice()
-                .sort((a, b) => a.startTime - b.startTime)
-                .map((clip) => (
+          <aside className="fcp-timeline-index" style={{ width: 236, minWidth: 236 }}>
+            <div className="fcp-pane-header" style={{ padding: '0 8px', gap: 4 }}>
+              <div style={{ display: 'flex', gap: 2, flex: 1 }}>
+                {(['clips', 'tags', 'roles'] as const).map((tab) => (
                   <button
-                    key={clip.id}
-                    className={`fcp-tree-item ${state.selectedClipIds.includes(clip.id) ? 'active' : ''}`}
-                    onClick={() => {
-                      dispatch({ type: 'SELECT_CLIPS', clipIds: [clip.id] });
-                      dispatch({ type: 'SET_PLAYHEAD', time: clip.startTime });
+                    key={tab}
+                    onClick={() => setIndexTab(tab)}
+                    style={{
+                      flex: 1,
+                      height: 22,
+                      borderRadius: 5,
+                      border: 'none',
+                      background:
+                        indexTab === tab
+                          ? 'var(--md-sys-color-primary)'
+                          : 'transparent',
+                      color:
+                        indexTab === tab
+                          ? 'var(--md-sys-color-on-primary)'
+                          : 'var(--fcp-text-secondary)',
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      textTransform: 'capitalize',
+                      cursor: 'pointer',
                     }}
                   >
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, opacity: 0.7, flexShrink: 0 }}>
-                      {formatTimecode(clip.startTime, activeProject.fps).slice(3)}
-                    </span>
-                    <span>{clip.name}</span>
+                    {tab}
                   </button>
                 ))}
+              </div>
             </div>
+
+            {indexTab === 'clips' && (
+              <>
+                <div style={{ padding: '6px 8px 4px' }}>
+                  <input
+                    className="fcp-search-input"
+                    value={indexSearch}
+                    onChange={(e) => setIndexSearch(e.target.value)}
+                    placeholder="Search clips…"
+                    style={{ width: '100%', height: 24, fontSize: 11 }}
+                  />
+                </div>
+                <div style={{ flex: 1, overflowY: 'auto', padding: '2px 6px 8px' }}>
+                  {activeProject.clips
+                    .slice()
+                    .sort((a, b) => a.startTime - b.startTime)
+                    .filter((c) => !indexSearch.trim() || c.name.toLowerCase().includes(indexSearch.toLowerCase()))
+                    .map((clip) => {
+                      const role = getEffectiveRole(clip);
+                      return (
+                        <button
+                          key={clip.id}
+                          className={`fcp-tree-item ${state.selectedClipIds.includes(clip.id) ? 'active' : ''}`}
+                          onClick={() => {
+                            dispatch({ type: 'SELECT_CLIPS', clipIds: [clip.id] });
+                            dispatch({ type: 'SET_PLAYHEAD', time: clip.startTime });
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: ROLE_META[role].color,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, opacity: 0.7, flexShrink: 0 }}>
+                            {formatTimecode(clip.startTime, activeProject.fps).slice(3)}
+                          </span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {clip.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </>
+            )}
+
+            {indexTab === 'tags' && (
+              <div style={{ flex: 1, overflowY: 'auto', padding: 6 }}>
+                <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--fcp-text-muted)', padding: '4px 6px' }}>
+                  Markers ({activeProject.markers.length})
+                </div>
+                {activeProject.markers.length === 0 ? (
+                  <div style={{ fontSize: 10.5, color: 'var(--fcp-text-muted)', padding: '4px 8px' }}>
+                    Press M to add a marker.
+                  </div>
+                ) : (
+                  activeProject.markers.map((m) => (
+                    <button
+                      key={m.id}
+                      className="fcp-tree-item"
+                      onClick={() => dispatch({ type: 'SET_PLAYHEAD', time: m.time })}
+                    >
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, opacity: 0.7 }}>
+                        {formatTimecode(m.time, activeProject.fps).slice(3)}
+                      </span>
+                      <span>{m.label}</span>
+                    </button>
+                  ))
+                )}
+                <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--fcp-text-muted)', padding: '10px 6px 4px' }}>
+                  Captions ({(activeProject.captions || []).length})
+                </div>
+                {(activeProject.captions || []).map((cap) => (
+                  <button
+                    key={cap.id}
+                    className="fcp-tree-item"
+                    onClick={() => dispatch({ type: 'SET_PLAYHEAD', time: cap.startTime })}
+                  >
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, opacity: 0.7 }}>
+                      {formatTimecode(cap.startTime, activeProject.fps).slice(3)}
+                    </span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {cap.text}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {indexTab === 'roles' && (
+              <div style={{ flex: 1, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ fontSize: 10, color: 'var(--fcp-text-muted)', padding: '2px 4px 4px' }}>
+                  Storyline &amp; Role Lanes (FCP Trackless)
+                </div>
+                {visibleLanes.map((laneInfo) => {
+                  const lState = (activeProject.lanes?.[laneInfo.lane] || {}) as ExtendedLaneState;
+                  const isMuted = Boolean(lState.muted);
+                  const isSolo = Boolean(lState.solo);
+                  const isLocked = Boolean(lState.locked);
+                  const isHidden = Boolean(lState.hidden);
+                  return (
+                    <div
+                      key={`idx-lane-${laneInfo.lane}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        padding: '5px 7px',
+                        borderRadius: 6,
+                        background: 'var(--md-sys-color-surface-container)',
+                        border: '1px solid var(--md-sys-color-outline-variant)',
+                        opacity: isHidden ? 0.55 : 1,
+                      }}
+                    >
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, cursor: 'pointer', flex: 1 }}>
+                        <input
+                          type="checkbox"
+                          checked={!isHidden && !isMuted}
+                          onChange={() =>
+                            dispatch({
+                              type: 'UPDATE_LANE_STATE',
+                              lane: laneInfo.lane,
+                              patch: laneInfo.isVideo ? { hidden: !isHidden } : { muted: !isMuted },
+                            })
+                          }
+                          style={{ accentColor: 'var(--md-sys-color-primary)', margin: 0 }}
+                        />
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            background: laneInfo.dotColor,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span style={{ fontSize: 10.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {lState.name || laneInfo.label}
+                        </span>
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                        {!laneInfo.isCaption && (
+                          <button
+                            title={`Solo ${laneInfo.label}`}
+                            onClick={() =>
+                              dispatch({
+                                type: 'UPDATE_LANE_STATE',
+                                lane: laneInfo.lane,
+                                patch: { solo: !isSolo },
+                              })
+                            }
+                            style={{
+                              width: 19,
+                              height: 18,
+                              borderRadius: 5,
+                              border: '1px solid var(--md-sys-color-outline-variant)',
+                              background: isSolo ? 'rgba(245, 196, 61, 0.28)' : 'var(--md-sys-color-surface-container-low)',
+                              color: isSolo ? '#f5c43d' : 'var(--fcp-text-muted)',
+                              fontSize: 9,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            S
+                          </button>
+                        )}
+                        <button
+                          title={isLocked ? `Unlock ${laneInfo.label}` : `Lock ${laneInfo.label}`}
+                          onClick={() =>
+                            dispatch({
+                              type: 'UPDATE_LANE_STATE',
+                              lane: laneInfo.lane,
+                              patch: { locked: !isLocked },
+                            })
+                          }
+                          style={{
+                            width: 19,
+                            height: 18,
+                            borderRadius: 5,
+                            border: '1px solid var(--md-sys-color-outline-variant)',
+                            background: isLocked ? 'rgba(251, 146, 60, 0.25)' : 'var(--md-sys-color-surface-container-low)',
+                            color: isLocked ? '#fdba74' : 'var(--fcp-text-muted)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          {isLocked ? <Lock size={10} /> : <Unlock size={10} />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </aside>
         )}
 
-        {/* Scrollable Magnetic Timeline with Sticky 148px Track Headers */}
+        {/* Authentic Final Cut Pro Edge-to-Edge Trackless Magnetic Timeline */}
         <div
           ref={scrollRef}
           className="fcp-timeline-scroll"
@@ -1392,54 +1597,17 @@ export const TimelinePane: React.FC = () => {
             }
           }}
         >
-          {/* Sticky Top Row: 148px Corner Cell + Timecode Ruler */}
+          {/* Sticky Timecode Ruler (Full Edge-to-Edge Width) */}
           <div
             style={{
               position: 'sticky',
               top: 0,
               zIndex: 25,
               display: 'flex',
-              width: HEADER_W + timelineWidth,
-              height: 28,
+              width: timelineWidth,
+              height: 26,
             }}
           >
-            {/* Top-left sticky corner aligned with 148px track headers */}
-            <div
-              style={{
-                position: 'sticky',
-                left: 0,
-                zIndex: 30,
-                width: HEADER_W,
-                minWidth: HEADER_W,
-                height: 28,
-                background: 'var(--md-sys-color-surface-container-low)',
-                borderRight: '1px solid var(--md-sys-color-outline-variant)',
-                borderBottom: '1px solid var(--md-sys-color-outline-variant)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0 10px',
-                fontSize: 9.5,
-                fontWeight: 600,
-                color: 'var(--fcp-text-muted)',
-                flexShrink: 0,
-              }}
-            >
-              <span style={{ letterSpacing: '0.04em', textTransform: 'uppercase' }}>Tracks</span>
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 9,
-                  padding: '1px 5px',
-                  borderRadius: 6,
-                  background: 'var(--md-sys-color-surface-container-high)',
-                }}
-              >
-                {activeProject.fps}fps
-              </span>
-            </div>
-
-            {/* Timecode Ruler */}
             <div
               className="fcp-ruler"
               style={{
@@ -1497,7 +1665,7 @@ export const TimelinePane: React.FC = () => {
                         ? '#ff5c62'
                         : m.color === 'orange'
                         ? '#fb923c'
-                        : '#8ab4f8',
+                        : '#0a84ff',
                     clipPath: 'polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%)',
                     cursor: 'pointer',
                     zIndex: 18,
@@ -1507,230 +1675,15 @@ export const TimelinePane: React.FC = () => {
             </div>
           </div>
 
-          {/* Body Row: Sticky 148px Lane Headers + Clips & Storyline Canvas */}
+          {/* Magnetic Storyline & Connected Clips Canvas (Edge-to-Edge, No Track Headers) */}
           <div
             style={{
               display: 'flex',
-              width: HEADER_W + timelineWidth,
+              width: timelineWidth,
               minHeight: totalHeight,
               position: 'relative',
             }}
           >
-            {/* Sticky 148px Left Track/Lane Header Column */}
-            <div
-              style={{
-                position: 'sticky',
-                left: 0,
-                width: HEADER_W,
-                minWidth: HEADER_W,
-                height: totalHeight,
-                zIndex: 22,
-                background: 'var(--md-sys-color-surface-container-low)',
-                borderRight: '1px solid var(--md-sys-color-outline-variant)',
-                flexShrink: 0,
-              }}
-            >
-              {visibleLanes.map((laneInfo) => {
-                const lState = (activeProject.lanes?.[laneInfo.lane] || {}) as ExtendedLaneState;
-                const isMuted = Boolean(lState.muted);
-                const isSolo = Boolean(lState.solo);
-                const isLocked = Boolean(lState.locked);
-                const isSyncLocked = lState.syncLocked !== false; // sync-locked by default on magnetic tracks
-                const isHidden = Boolean(lState.hidden);
-
-                const btnBase: React.CSSProperties = {
-                  width: 19,
-                  height: 18,
-                  borderRadius: 6,
-                  border: '1px solid var(--md-sys-color-outline-variant)',
-                  background: 'var(--md-sys-color-surface-container)',
-                  color: 'var(--fcp-text-muted)',
-                  fontSize: 9,
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  padding: 0,
-                  lineHeight: 1,
-                };
-
-                return (
-                  <div
-                    key={`lane-hdr-${laneInfo.lane}`}
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      right: 0,
-                      top: laneInfo.top,
-                      height: laneInfo.height,
-                      padding: laneInfo.isCaption ? '0 7px' : '4px 7px',
-                      display: 'flex',
-                      flexDirection: laneInfo.isCaption ? 'row' : 'column',
-                      justifyContent: laneInfo.isCaption ? 'space-between' : 'center',
-                      alignItems: laneInfo.isCaption ? 'center' : 'stretch',
-                      gap: laneInfo.isCaption ? 4 : 4,
-                      background:
-                        laneInfo.lane === 0
-                          ? 'rgba(138, 180, 248, 0.06)'
-                          : 'transparent',
-                      borderTop:
-                        laneInfo.lane === 0
-                          ? '1px solid rgba(168, 199, 250, 0.22)'
-                          : '1px solid rgba(255, 255, 255, 0.04)',
-                      borderBottom:
-                        laneInfo.lane === 0
-                          ? '1px solid rgba(168, 199, 250, 0.22)'
-                          : '1px solid rgba(255, 255, 255, 0.04)',
-                      boxSizing: 'border-box',
-                      opacity: isHidden ? 0.55 : 1,
-                    }}
-                  >
-                    {/* Lane Title & Role Dot */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        minWidth: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          background: laneInfo.dotColor,
-                          boxShadow: `0 0 6px ${laneInfo.dotColor}80`,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span
-                        style={{
-                          fontSize: 10,
-                          fontWeight: laneInfo.lane === 0 ? 700 : 600,
-                          color: 'var(--md-sys-color-on-surface)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {lState.name || laneInfo.label}
-                      </span>
-                    </div>
-
-                    {/* Unified-8px Compact Control Buttons */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                      {!laneInfo.isCaption && (
-                        <>
-                          <button
-                            title={`Mute ${laneInfo.label}`}
-                            onClick={() =>
-                              dispatch({
-                                type: 'UPDATE_LANE_STATE',
-                                lane: laneInfo.lane,
-                                patch: { muted: !isMuted },
-                              })
-                            }
-                            style={{
-                              ...btnBase,
-                              background: isMuted ? 'rgba(239, 68, 68, 0.26)' : btnBase.background,
-                              borderColor: isMuted ? '#ef4444' : 'var(--md-sys-color-outline-variant)',
-                              color: isMuted ? '#fca5a5' : 'var(--fcp-text-muted)',
-                            }}
-                          >
-                            M
-                          </button>
-                          <button
-                            title={`Solo ${laneInfo.label}`}
-                            onClick={() =>
-                              dispatch({
-                                type: 'UPDATE_LANE_STATE',
-                                lane: laneInfo.lane,
-                                patch: { solo: !isSolo },
-                              })
-                            }
-                            style={{
-                              ...btnBase,
-                              background: isSolo ? 'rgba(247, 201, 72, 0.26)' : btnBase.background,
-                              borderColor: isSolo ? '#f7c948' : 'var(--md-sys-color-outline-variant)',
-                              color: isSolo ? '#fde68a' : 'var(--fcp-text-muted)',
-                            }}
-                          >
-                            S
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        title={isLocked ? `Unlock ${laneInfo.label}` : `Lock ${laneInfo.label}`}
-                        onClick={() =>
-                          dispatch({
-                            type: 'UPDATE_LANE_STATE',
-                            lane: laneInfo.lane,
-                            patch: { locked: !isLocked },
-                          })
-                        }
-                        style={{
-                          ...btnBase,
-                          background: isLocked ? 'rgba(251, 146, 60, 0.26)' : btnBase.background,
-                          borderColor: isLocked ? '#fb923c' : 'var(--md-sys-color-outline-variant)',
-                          color: isLocked ? '#fdba74' : 'var(--fcp-text-muted)',
-                        }}
-                      >
-                        {isLocked ? <Lock size={10} /> : <Unlock size={10} />}
-                      </button>
-
-                      {!laneInfo.isCaption && (
-                        <button
-                          title={`Sync-Lock ${laneInfo.label}`}
-                          onClick={() =>
-                            dispatch({
-                              type: 'UPDATE_LANE_STATE',
-                              lane: laneInfo.lane,
-                              patch: { syncLocked: !isSyncLocked },
-                            })
-                          }
-                          style={{
-                            ...btnBase,
-                            background: isSyncLocked ? 'rgba(138, 180, 248, 0.18)' : btnBase.background,
-                            borderColor: isSyncLocked
-                              ? 'rgba(138, 180, 248, 0.5)'
-                              : 'var(--md-sys-color-outline-variant)',
-                            color: isSyncLocked ? 'var(--md-sys-color-primary)' : 'var(--fcp-text-muted)',
-                          }}
-                        >
-                          <Link2 size={10} />
-                        </button>
-                      )}
-
-                      {laneInfo.isVideo && (
-                        <button
-                          title={isHidden ? `Show ${laneInfo.label}` : `Hide ${laneInfo.label}`}
-                          onClick={() =>
-                            dispatch({
-                              type: 'UPDATE_LANE_STATE',
-                              lane: laneInfo.lane,
-                              patch: { hidden: !isHidden },
-                            })
-                          }
-                          style={{
-                            ...btnBase,
-                            background: isHidden ? 'rgba(148, 163, 184, 0.22)' : btnBase.background,
-                            borderColor: isHidden ? '#94a3b8' : 'var(--md-sys-color-outline-variant)',
-                            color: isHidden ? '#e2e8f0' : 'var(--fcp-text-muted)',
-                          }}
-                        >
-                          {isHidden ? <EyeOff size={10} /> : <Eye size={10} />}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Right Clips & Storyline Canvas */}
             <div
               ref={canvasRef}
               className="fcp-timeline-canvas-area"
@@ -2501,12 +2454,12 @@ export const TimelinePane: React.FC = () => {
                   );
                 })}
 
-              {/* Transitions Pills on Primary Storyline Cut Points */}
+              {/* Iconic Final Cut Pro Full-Height Bowtie Transitions on Primary Storyline Cut Points */}
               {activeProject.transitions.map((tr) => {
                 const outClip = primaryClips.find((c) => c.id === tr.afterClipId);
                 if (!outClip) return null;
                 const cutTime = outClip.startTime + outClip.duration;
-                const wPx = Math.max(52, tr.duration * pxPerSec);
+                const wPx = Math.max(46, tr.duration * pxPerSec);
                 const leftPx = cutTime * pxPerSec - wPx / 2;
                 const isSelected = state.selectedTransitionId === tr.id;
                 const shortLabel = tr.name.length > 10 ? `${tr.name.slice(0, 9)}…` : tr.name;
@@ -2516,12 +2469,21 @@ export const TimelinePane: React.FC = () => {
                     className={`fcp-transition-pill ${isSelected ? 'selected' : ''}`}
                     style={{
                       left: leftPx,
-                      top: primaryTop + clipH / 2 - 11,
+                      top: primaryTop + 2,
                       width: wPx,
-                      borderColor:
-                        tr.type === 'whisper' && !isSelected
-                          ? 'rgba(192, 132, 252, 0.85)'
-                          : undefined,
+                      height: clipH - 4,
+                      borderRadius: 4,
+                      padding: 0,
+                      overflow: 'hidden',
+                      background: 'rgba(28, 28, 30, 0.88)',
+                      border: isSelected
+                        ? '1.5px solid #f5c43d'
+                        : tr.type === 'whisper'
+                        ? '1px solid rgba(192, 132, 252, 0.85)'
+                        : '1px solid rgba(255, 255, 255, 0.24)',
+                      boxShadow: isSelected
+                        ? '0 0 0 1px rgba(245, 196, 61, 0.45), 0 2px 8px rgba(0,0,0,0.5)'
+                        : '0 2px 6px rgba(0,0,0,0.45)',
                     }}
                     title={`${tr.name} (${tr.duration.toFixed(2)}s) — Click to inspect or Backspace to remove`}
                     onMouseDown={(e) => {
@@ -2529,7 +2491,36 @@ export const TimelinePane: React.FC = () => {
                       dispatch({ type: 'SELECT_TRANSITION', transitionId: tr.id });
                     }}
                   >
-                    {wPx >= 90 ? tr.name : shortLabel}
+                    <svg
+                      width="100%"
+                      height="100%"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+                    >
+                      <polygon points="0,0 50,50 0,100" fill="rgba(255,255,255,0.09)" />
+                      <polygon points="100,0 50,50 100,100" fill="rgba(255,255,255,0.09)" />
+                      <line x1="0" y1="0" x2="100" y2="100" stroke="rgba(255,255,255,0.16)" strokeWidth="1.5" />
+                      <line x1="100" y1="0" x2="0" y2="100" stroke="rgba(255,255,255,0.16)" strokeWidth="1.5" />
+                    </svg>
+                    <span
+                      style={{
+                        position: 'relative',
+                        zIndex: 2,
+                        fontSize: 9.5,
+                        fontWeight: 600,
+                        color: isSelected ? '#ffe28a' : '#ebebeb',
+                        background: 'rgba(18, 18, 20, 0.72)',
+                        padding: '1px 5px',
+                        borderRadius: 3,
+                        maxWidth: '92%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {wPx >= 86 ? tr.name : shortLabel}
+                    </span>
                   </div>
                 );
               })}

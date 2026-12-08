@@ -533,7 +533,7 @@ export interface ExportProgressInfo {
   message?: string;
 }
 
-export type ThemeSeed = 'indigo' | 'coral' | 'sage' | 'amber' | 'obsidian';
+export type ThemeSeed = 'fcp' | 'indigo' | 'coral' | 'sage' | 'amber' | 'obsidian';
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
 
 export type TimecodeDisplay = 'smpte' | 'frames' | 'seconds';
@@ -606,7 +606,7 @@ export interface EditorSettings {
 
 export function createDefaultSettings(): EditorSettings {
   return {
-    theme: 'indigo',
+    theme: 'fcp',
     uiDensity: 'comfortable',
     showToolbarLabels: true,
     keymapPreset: 'fcp',

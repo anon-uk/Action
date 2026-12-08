@@ -8,6 +8,36 @@
    ========================================================================== */
 
 :root,
+[data-theme='fcp'] {
+  color-scheme: dark;
+  --md-sys-color-surface-dim: #161616;
+  --md-sys-color-surface: #1e1e1e;
+  --md-sys-color-surface-container-lowest: #121212;
+  --md-sys-color-surface-container-low: #232323;
+  --md-sys-color-surface-container: #2a2a2a;
+  --md-sys-color-surface-container-high: #333333;
+  --md-sys-color-surface-container-highest: #3f3f3f;
+
+  --md-sys-color-on-surface: #ebebeb;
+  --md-sys-color-on-surface-variant: #a6a6a6;
+  --md-sys-color-outline: #525252;
+  --md-sys-color-outline-variant: rgba(255, 255, 255, 0.085);
+
+  --md-sys-color-primary: #0a84ff;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #134a8a;
+  --md-sys-color-on-primary-container: #e3f0ff;
+
+  --md-sys-color-secondary: #b5b5b5;
+  --md-sys-color-secondary-container: #383838;
+  --md-sys-color-on-secondary-container: #ececec;
+
+  --md-sys-color-tertiary: #f5c43d;
+  --md-sys-color-on-tertiary: #2b2000;
+  --md-sys-color-tertiary-container: #5c4500;
+  --md-sys-color-on-tertiary-container: #ffe28a;
+}
+
 [data-theme='indigo'] {
   color-scheme: dark;
   --md-sys-color-surface-dim: #0c0e14;

@@ -402,6 +402,20 @@ export function generateSynthAudioWavUrl(
   return { url: URL.createObjectURL(blob), waveform: normWaveform };
 }
 
+export const DEMO_ASSET_IDS = new Set([
+  'asset_coastal_sunset',
+  'asset_forest_drone',
+  'asset_desert_road',
+  'asset_city_night',
+  'asset_studio_broll',
+  'asset_score_ambient',
+  'asset_score_pulse',
+]);
+
+export function isDemoAsset(asset: MediaAsset): boolean {
+  return Boolean(asset.proceduralId) || DEMO_ASSET_IDS.has(asset.id);
+}
+
 export function createDemoAssets(eventId: string): MediaAsset[] {
   const synth1 = generateSynthAudioWavUrl(22, 'ambient-pad');
   const synth2 = generateSynthAudioWavUrl(16, 'documentary-pulse');
